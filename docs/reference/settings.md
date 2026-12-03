@@ -11,7 +11,7 @@ the form as Settings, Plugins, Mergeable, Agent settings.
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `gitlab_host` | string | `gitlab.com`; set your own | GitLab host `glab` is called against |
+| `gitlab_host` | string | `gitlab.com`; set your own | GitLab hostname `glab` is called against: hostname only, no path. A pasted `https://` and trailing slash are dropped; a value with a path or spaces fails with a clear error |
 | `include_groups` | list | `[]` | only list projects under these groups (full paths); empty means every project you are a member of |
 | `exclude_projects` | list | `[]` | project paths never listed |
 | `renovate_branch_prefix` | string | `renovate/` | source branch prefix of Renovate MRs |

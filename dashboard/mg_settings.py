@@ -9,6 +9,8 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+import mg_glab
+
 log = logging.getLogger("mergeable.settings")
 
 PLUGIN_ID = "mergeable"
@@ -62,7 +64,11 @@ def read_entry() -> dict:
 
 def _coerce(kind: str, value: Any, default: Any, key: str) -> Any:
     if kind == "string":
-        return value.strip() if isinstance(value, str) and value.strip() else default
+        if not (isinstance(value, str) and value.strip()):
+            return default
+        text = value.strip()
+        # An unusable host stays as typed so the first glab call names it in its error.
+        return (mg_glab.clean_host(text) or text) if key == "gitlab_host" else text
     if kind == "boolean":
         return value if isinstance(value, bool) else default
     if kind == "integer":

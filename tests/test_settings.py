@@ -43,6 +43,15 @@ class TestLoad(unittest.TestCase):
     def test_blank_host_falls_back(self):
         self.assertEqual(self.load({"gitlab_host": "   "})["gitlab_host"], "gitlab.com")
 
+    def test_host_pasted_as_url_is_cleaned(self):
+        for raw, want in (("https://gitlab.example.com", "gitlab.example.com"), ("HTTP://GitLab.Example.com/", "gitlab.example.com"),
+                          ("  gitlab.example.com/  ", "gitlab.example.com"), ("git.example:8443", "git.example:8443")):
+            self.assertEqual(self.load({"gitlab_host": raw})["gitlab_host"], want, raw)
+
+    def test_unusable_host_stays_as_typed(self):
+        for raw in ("https://gitlab.example.com/sub", "gitlab.example.com?x=1", "a b", "user@gitlab.example.com", "https://"):
+            self.assertEqual(self.load({"gitlab_host": raw})["gitlab_host"], raw, raw)
+
     def test_unknown_keys_are_ignored(self):
         self.assertNotIn("bogus", self.load({"bogus": 1}))
 

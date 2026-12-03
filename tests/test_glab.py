@@ -58,6 +58,19 @@ class TestArgv(unittest.TestCase):
         with mock.patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0, stdout="", stderr="")):
             self.assertIsNone(self.glab.put("x"))
 
+    def test_unusable_host_fails_before_glab_runs(self):
+        for host in ("https://git.example", "git.example/sub", "a b", ""):
+            with mock.patch.object(subprocess, "run") as run:
+                with self.assertRaises(mg_glab.GlabError) as ctx:
+                    mg_glab.Glab(host).get("user")
+            run.assert_not_called()
+            self.assertIn("bare hostname", ctx.exception.message)
+
+    def test_clean_host(self):
+        self.assertEqual(mg_glab.clean_host("https://Git.Example/"), "git.example")
+        self.assertIsNone(mg_glab.clean_host("git.example/x"))
+        self.assertIsNone(mg_glab.clean_host("git.example:99999999"))
+
 
 class TestErrors(unittest.TestCase):
     def fail(self, stderr, stdout="", rc=1):

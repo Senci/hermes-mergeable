@@ -1,5 +1,5 @@
 name: mergeable
-version: "0.1.2"
+version: "0.1.3"
 manifest_version: 2
 description: Open GitLab merge requests of this profile's projects in Hermes Desktop, with rebase and merge actions, Renovate audits and a trivial batch.
 author: Senad Ličina
@@ -13,7 +13,7 @@ config_schema:
   gitlab_host:
     type: string
     default: gitlab.com
-    description: GitLab host the glab login is used against.
+    description: "GitLab hostname the glab login is used against, hostname only (gitlab.example.com), no https:// and no path."
   include_groups:
     type: array
     default: []

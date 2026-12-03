@@ -27,6 +27,16 @@ class GlabError(Exception):
         self.message = message
 
 
+SCHEME_RE = re.compile(r"^https?://", re.IGNORECASE)
+HOST_RE = re.compile(r"^[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:\d{1,5})?$")
+
+
+def clean_host(value: str) -> str | None:
+    """`glab --hostname` takes a bare host[:port]: drop a pasted scheme and trailing slash, lowercase; None for anything else."""
+    text = SCHEME_RE.sub("", str(value).strip(), count=1).rstrip("/").lower()
+    return text if HOST_RE.match(text) else None
+
+
 def quote(part: str) -> str:
     return urllib.parse.quote(str(part), safe="")
 
@@ -55,6 +65,8 @@ class Glab:
         return argv
 
     def _run(self, method: str, path: str, fields=None, raw_fields=None, body: Any = None) -> str:
+        if clean_host(self.host) != self.host:
+            raise GlabError(f"gitlab_host must be a bare hostname such as gitlab.example.com (no path, no spaces), got {self.host!r}")
         argv = self._argv(method, path, fields, raw_fields, body is not None)
         self.calls += 1
         stdin = json.dumps(body) if body is not None else None

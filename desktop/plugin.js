@@ -58,6 +58,10 @@ var CSS2 = `
 .mg-row{padding:6px 6px 6px 12px;border-bottom:1px solid var(--ui-stroke-tertiary);cursor:pointer;outline:none}
 .mg-row:hover,.mg-row:focus-visible{background:var(--ui-row-hover-background)}
 .mg-row.open{background:color-mix(in srgb,var(--ui-accent) 6%,transparent)}
+.mg-await .mg-l1,.mg-await .mg-ref,.mg-await .mg-tags,.mg-tbl tr.mg-await td:not(:last-child){opacity:.5}
+.mg-await.pulse .mg-l1,.mg-await.pulse .mg-ref,.mg-await.pulse .mg-tags,.mg-tbl tr.mg-await.pulse td:not(:last-child){animation:mg-pend 1.8s ease-in-out infinite}
+@keyframes mg-pend{0%,100%{opacity:.4}50%{opacity:.75}}
+@media (prefers-reduced-motion:reduce){.mg-await.pulse *,.mg-tbl tr.mg-await.pulse td{animation:none!important}}
 .mg-l1{display:flex;align-items:center;gap:6px;min-width:0}
 .mg-ttl{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mg-age{font-size:10.5px;color:var(--ui-text-tertiary);font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -180,6 +184,8 @@ var CHIP_ICON = {
   unsure: "question",
   running: "loading",
   stale: "history",
+  unaudited: "circle-large-outline",
+  unauditable: "circle-slash",
   error: "error",
   batch: "smiley",
   mergeable: "git-pull-request-done",
@@ -235,6 +241,8 @@ var shortOf = (project) => String(project || "").split("/").pop();
 var refLabel = (it) => `${shortOf(it.project)}!${it.iid}`;
 var isMine = (it) => it.owner !== "other";
 var isRenovate = (it) => it.owner === "renovate";
+var COMING = ["pending", "queued", "running"];
+var awaiting = (it) => isRenovate(it) && !auditOf(it) && (it.audit_state === "none" || COMING.includes(it.audit_state)) ? { pulse: COMING.includes(it.audit_state) } : null;
 var hasCi = (it) => !!it.pipeline;
 var auditOf = (it) => it.audit && typeof it.audit === "object" ? it.audit : null;
 var inBatch = (it) => !!(it.trivial && it.trivial.in_batch);
@@ -400,10 +408,16 @@ function chipsOf(it, s = DEFAULT_SETTINGS) {
   }
   if (isRenovate(it) && s.chipRatings) {
     const st = it.audit_state;
-    if (st === "queued" || st === "running") {
+    if (st === "pending") {
+      out.push(chip("audit-state", "audit", "muted", "audit pending", "Audit pending", "Waits for the next audit run", { iconKey: "running", spinning: true }));
+    } else if (st === "queued" || st === "running") {
       out.push(chip("audit-state", "audit", "muted", st === "queued" ? "audit queued" : "auditing", st === "queued" ? "Audit queued" : "Auditing", st === "queued" ? "Waiting for its turn" : "The audit is running now", { iconKey: "running", spinning: true }));
+    } else if (st === "none" && !a) {
+      out.push(chip("audit-state", "audit", "outline", "not audited", "Not audited", "Auto audit is off or this is a draft: More menu, Re-run audit", { iconKey: "unaudited" }));
+    } else if (st === "unauditable") {
+      out.push(chip("audit-state", "audit", "outline", "not auditable", "Not auditable", "No package name in the title or description, so there is nothing to rate", { iconKey: "unauditable" }));
     } else if (st === "stale") {
-      out.push(chip("audit-state", "audit", "warn", "audit stale", "Audit stale", "The MR head moved since this audit", { iconKey: "stale" }));
+      out.push(chip("audit-state", "audit", "warn", "audit stale", "Audit stale", "The bump changed since this audit (new version or range)", { iconKey: "stale" }));
     } else if (st === "error") {
       out.push(chip("audit-state", "audit", "destructive", "audit error", "Audit error", "The last audit run failed", { iconKey: "error" }));
     }
@@ -1216,9 +1230,9 @@ function HeaderTools({ q, children }) {
         )
       )
     ),
-    h2(Tool, { icon: "refresh", label: "Refresh (collector plus audits for changed heads)", act: "refresh", disabled: !!busy || q.isFetching, spinning: busy === "refresh" || q.isFetching, onClick: wrap("refresh", refresh) }),
+    h2(Tool, { icon: "refresh", label: "Refresh (collector plus audits for new or changed bumps)", act: "refresh", disabled: !!busy || q.isFetching, spinning: busy === "refresh" || q.isFetching, onClick: wrap("refresh", refresh) }),
     h2(Tool, { icon: "copy", label: "Copy status as Markdown", act: "copy-status", disabled: !q.data || busy === "copy status", onClick: copyStatus }),
-    h2(Tool, { icon: "debug-rerun", label: "Re-audit all (ignores the head-sha cache)", act: "audit-all", disabled: !!busy, onClick: wrap("re-audit all", auditAll) }),
+    h2(Tool, { icon: "debug-rerun", label: "Re-audit all (ignores the audit cache)", act: "audit-all", disabled: !!busy, onClick: wrap("re-audit all", auditAll) }),
     h2(Tool, { icon: "settings-gear", label: "Settings (Settings, Plugins, Mergeable)", act: "settings", onClick: () => host4.navigate(settingsHref()) }),
     children
   );
@@ -1291,9 +1305,11 @@ function MrTable({ items, open, now, onOpen }) {
         empty: { title: "No open merge requests" },
         renderRow: (it) => {
           const a = auditOf(it);
+          const wait = awaiting(it);
+          const cls = [open === it.ref ? "hit" : "", wait ? "mg-await" : "", wait && wait.pulse ? "pulse" : ""].filter(Boolean).join(" ");
           return h3(
             "tr",
-            { key: it.ref, "data-row": it.ref, className: open === it.ref ? "hit" : void 0, onClick: () => onOpen(it.ref) },
+            { key: it.ref, "data-row": it.ref, className: cls || void 0, onClick: () => onOpen(it.ref) },
             h3("td", { style: nw, className: "mg-mono" }, h3(Link, { url: it.web_url, title: it.ref }, refLabel(it))),
             h3("td", { style: { ...cell, minWidth: 240 } }, it.title, h3(RowJob, { it })),
             h3("td", { style: nw }, it.owner === "self" ? "me" : h3(Chips, { it, iconOnly: false, group: "owner" })),
@@ -1378,7 +1394,7 @@ function Body({ q }) {
       { className: "mg-scroll", "data-list": "1" },
       data.items.length ? h3(MrTable, { items: data.items, open, now: data.generated_at, onOpen }) : h3("div", { className: "mg-empty", "data-empty": "none" }, h3(EmptyState2, { title: "No open merge requests", description: `Nothing is open in the projects of ${where(conn, data.profile || profile)}.` })),
       h3("h2", { className: "mg-h2" }, "Renovate audits"),
-      audited.length ? h3("div", { className: "mg-cards", "data-audits": "1" }, audited.map((it) => h3(AuditCard, { key: it.ref, it, hit: open === it.ref }))) : h3("p", { className: "mg-count", "data-empty": "audits" }, "No audit has run yet. A Renovate MR gets one when its head commit changes, or from its More menu.")
+      audited.length ? h3("div", { className: "mg-cards", "data-audits": "1" }, audited.map((it) => h3(AuditCard, { key: it.ref, it, hit: open === it.ref }))) : h3("p", { className: "mg-count", "data-empty": "audits" }, "No audit has run yet. A Renovate MR gets one when its bump is new or changed, or from its More menu.")
     )
   );
 }
@@ -1423,10 +1439,11 @@ import {
 } from "@hermes/plugin-sdk";
 import { createElement as h4, Fragment as Fragment3, useEffect as useEffect4, useMemo as useMemo2 } from "react";
 function PaneRow({ it, open, now, onToggle }) {
+  const wait = awaiting(it);
   return h4(
     "div",
     {
-      className: `mg-row${open ? " open" : ""}`,
+      className: `mg-row${open ? " open" : ""}${wait ? " mg-await" : ""}${wait && wait.pulse ? " pulse" : ""}`,
       role: "button",
       tabIndex: 0,
       "data-row": it.ref,

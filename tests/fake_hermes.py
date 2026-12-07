@@ -4,6 +4,7 @@
 It accepts only the flags the real `hermes chat --help` (Hermes 0.22.5) lists for this call and refuses anything
 else with exit 2 like argparse; `-t none` is refused as the real CLI does. The reply goes to stdout alone, and
 `Session: <id>`, a blank line and `session_id: <id>` go to stderr, as recorded from a real `-Q` call.
+`-p <profile> sessions delete -y <id>` appends {profile, session} to $FAKE_HERMES_LOG.deleted.
 Every call appends one JSON line to $FAKE_HERMES_LOG: argv, the query file's mode and text as read at call time,
 and whether the dashboard token leaked into the environment. Replies come from $FAKE_HERMES_SCRIPT:
 
@@ -65,6 +66,10 @@ def tags_in(text):
 
 def main():
     argv = sys.argv[1:]
+    if argv[2:5] == ["sessions", "delete", "-y"] and len(argv) == 6:
+        with open(LOG + ".deleted", "a") as log:
+            log.write(json.dumps({"profile": argv[1], "session": argv[5]}) + "\n")
+        return 0
     args = parse(argv)
     path = args["--query-file"]
     st = os.stat(path)

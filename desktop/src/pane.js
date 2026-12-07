@@ -5,15 +5,16 @@ import {
 import { createElement as h, Fragment, useEffect, useMemo } from 'react'
 
 import { useMrs } from './data.js'
-import { filterCounts, fmtClock, paneItems, refLabel } from './logic.js'
+import { awaiting, filterCounts, fmtClock, paneItems, refLabel } from './logic.js'
 import { FILTERS, HIDE_NOTE, PATH, SORTS } from './model.js'
 import { useNotifier } from './notify.js'
 import { $open, $settings, $view, setView } from './state.js'
 import { Actions, Age, Chips, Detail, Dot, HeaderTools, JobStrip, RowJob, Surface, Tool, unreachable, where } from './view.js'
 
 function PaneRow({ it, open, now, onToggle }) {
+  const wait = awaiting(it)
   return h('div', {
-    className: `mg-row${open ? ' open' : ''}`, role: 'button', tabIndex: 0, 'data-row': it.ref, onClick: onToggle,
+    className: `mg-row${open ? ' open' : ''}${wait ? ' mg-await' : ''}${wait && wait.pulse ? ' pulse' : ''}`, role: 'button', tabIndex: 0, 'data-row': it.ref, onClick: onToggle,
     onKeyDown: e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onToggle() } }
   },
   h('div', { className: 'mg-l1' },

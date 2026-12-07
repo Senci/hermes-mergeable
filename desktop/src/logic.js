@@ -17,6 +17,11 @@ export const shortOf = project => String(project || '').split('/').pop()
 export const refLabel = it => `${shortOf(it.project)}!${it.iid}`
 export const isMine = it => it.owner !== 'other'
 export const isRenovate = it => it.owner === 'renovate'
+const COMING = ['pending', 'queued', 'running']
+// A Renovate row with no rating yet: dimmed; `pulse` while an audit is on its way, still when none will run by itself.
+export const awaiting = it => (isRenovate(it) && !auditOf(it) && (it.audit_state === 'none' || COMING.includes(it.audit_state))
+  ? { pulse: COMING.includes(it.audit_state) }
+  : null)
 export const hasCi = it => !!it.pipeline
 export const auditOf = it => (it.audit && typeof it.audit === 'object' ? it.audit : null)
 export const inBatch = it => !!(it.trivial && it.trivial.in_batch)
@@ -209,10 +214,16 @@ export function chipsOf(it, s = DEFAULT_SETTINGS) {
   }
   if (isRenovate(it) && s.chipRatings) {
     const st = it.audit_state
-    if (st === 'queued' || st === 'running') {
+    if (st === 'pending') {
+      out.push(chip('audit-state', 'audit', 'muted', 'audit pending', 'Audit pending', 'Waits for the next audit run', { iconKey: 'running', spinning: true }))
+    } else if (st === 'queued' || st === 'running') {
       out.push(chip('audit-state', 'audit', 'muted', st === 'queued' ? 'audit queued' : 'auditing', st === 'queued' ? 'Audit queued' : 'Auditing', st === 'queued' ? 'Waiting for its turn' : 'The audit is running now', { iconKey: 'running', spinning: true }))
+    } else if (st === 'none' && !a) {
+      out.push(chip('audit-state', 'audit', 'outline', 'not audited', 'Not audited', 'Auto audit is off or this is a draft: More menu, Re-run audit', { iconKey: 'unaudited' }))
+    } else if (st === 'unauditable') {
+      out.push(chip('audit-state', 'audit', 'outline', 'not auditable', 'Not auditable', 'No package name in the title or description, so there is nothing to rate', { iconKey: 'unauditable' }))
     } else if (st === 'stale') {
-      out.push(chip('audit-state', 'audit', 'warn', 'audit stale', 'Audit stale', 'The MR head moved since this audit', { iconKey: 'stale' }))
+      out.push(chip('audit-state', 'audit', 'warn', 'audit stale', 'Audit stale', 'The bump changed since this audit (new version or range)', { iconKey: 'stale' }))
     } else if (st === 'error') {
       out.push(chip('audit-state', 'audit', 'destructive', 'audit error', 'Audit error', 'The last audit run failed', { iconKey: 'error' }))
     }

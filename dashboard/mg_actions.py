@@ -419,7 +419,7 @@ def run_audit(actor: Actor, items: list[dict]) -> str:
         mg_store.set_state(actor.home, ref, sha, "running")
         try:
             result = audit_module.audit_mr(actor.home, actor.settings, {k: v for k, v in item.items() if not k.startswith("_")})
-            mg_store.put_audit(actor.home, ref, sha, result)
+            mg_store.put_audit(actor.home, ref, sha, result, mg_rules.bump_key(item.get("renovate")))
         except Exception as exc:
             mg_store.set_state(actor.home, ref, sha, "error", f"{type(exc).__name__}: {exc}"[:300])
             job.step(ref, "audit", "failed", f"{type(exc).__name__}: {exc}"[:300])

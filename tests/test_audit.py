@@ -105,6 +105,10 @@ class Env(unittest.TestCase):
     def calls(self) -> list[dict]:
         return [json.loads(line) for line in self.hermes_log.read_text().splitlines() if line.strip()]
 
+    def deleted(self) -> list[dict]:
+        path = Path(str(self.hermes_log) + ".deleted")
+        return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
     def assert_child_contract(self) -> None:
         """Every child call, in every test: tool-less, tagged tool, quiet oneshot, 0600 file, short argv, no leaked token."""
         for call in self.calls():
@@ -205,6 +209,16 @@ class TestEscalation(AuditCase):
         result = mg_audit.audit_mr(self.home, {"gitlab_host": "h", "audit_models": [HAIKU]}, renovate_item(), glab=StubGlab())
         self.assertEqual([c["model"] for c in self.calls()], [HAIKU])
         self.assertEqual((result["model"], result["escalated"]), (HAIKU, False))
+
+    def test_every_call_deletes_its_session_once_the_reply_is_read(self):
+        self.script(by_model={HAIKU: [audit_step(confidence="not_sure", not_sure_reason="x")], OPUS: [audit_step()]})
+        self.run_audit()
+        self.assertEqual(self.deleted(), [{"profile": "default", "session": "local-" + "0f" * 32}] * 2)
+
+    def test_a_failed_session_delete_does_not_fail_the_audit(self):
+        with mock.patch.object(mg_audit.subprocess, "run", side_effect=OSError("gone")):
+            result = self.run_audit()
+        self.assertEqual(result["verdict"], "merge")
 
 
 class TestValidation(unittest.TestCase):
@@ -647,17 +661,44 @@ class TestAutoAudit(RouteCase):
         self.post_audit()
         self.assertEqual(len(self.calls()), 2)
 
-    def test_a_new_head_shows_the_old_audit_stale_then_audits_the_new_head(self):
+    def move_head(self, to=None):
+        state = self.world.load()
+        mr = state["mrs"]["1/3"]
+        mr["sha"] = "c" * 40
+        mr["updated_at"] = "2026-10-23T13:00:00.000Z"
+        if to:
+            mr["description"] = mr["description"].replace("v3.7.16", to)
+            mr["title"] = mr["title"].replace("v3.7.16", to)
+        self.world.state = state
+        self.world.save()
+
+    def test_an_item_the_auto_audit_takes_reads_pending_in_that_same_answer(self):
+        self.settings = {"auto_audit": True}
+        payload = self.mrs()
+        self.settle()
+        state = {i["ref"]: i["audit_state"] for i in payload["items"]}
+        self.assertEqual((state["acme/bravo-infra!3"], state["acme/bravo-infra!1"]), ("pending", "none"))
+        self.assertEqual(self.renovate_item()["audit_state"], "done")
+
+    def test_a_renovate_rebase_keeps_the_audit_and_calls_no_model(self):
+        self.settings = {"auto_audit": True}
+        self.mrs()
+        self.settle()
+        self.move_head()
+        item = self.renovate_item(refresh=True)
+        self.settle()
+        self.assertEqual((item["sha"], item["audit_state"]), ("c" * 40, "done"))
+        self.assertEqual(self.renovate_item()["audit_state"], "done")
+        self.assertNotEqual(self.renovate_item()["trivial"]["miss"], "no audit yet")
+        self.assertEqual(len(self.calls()), 1)
+
+    def test_a_changed_bump_shows_the_old_audit_stale_then_audits_the_new_head(self):
         self.settings = {"auto_audit": True}
         self.mrs()
         self.settle()
         old = self.renovate_item()
         self.assertEqual(old["audit_state"], "done")
-        state = self.world.load()
-        state["mrs"]["1/3"]["sha"] = "c" * 40
-        state["mrs"]["1/3"]["updated_at"] = "2026-10-23T13:00:00.000Z"
-        self.world.state = state
-        self.world.save()
+        self.move_head(to="v3.7.18")
         self.script(default=audit_step(importance="medium"))
         item = self.renovate_item(refresh=True)
         self.assertEqual(item["sha"], "c" * 40)

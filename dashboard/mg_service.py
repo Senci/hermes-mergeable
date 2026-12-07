@@ -1,6 +1,6 @@
 """Service layer behind the routes: collect, validate, start jobs, render status.
 
-The hooks the audit layer (W3) uses: `audit_candidates` (Renovate MRs with no audit for their head sha),
+The hooks the audit layer (W3) uses: `audit_candidates` (Renovate MRs with no audit of their bump),
 `mg_store.put_audit`, `mg_store.set_state`, and `glab_for(settings)` for its own GitLab reads. The job
 calls `mg_audit.audit_mr(home, settings, item) -> dict` and stores the returned audit under the item's sha.
 """
@@ -80,27 +80,32 @@ def _view(home: Path, profile: str, refresh: bool = False, strict: bool = False)
 
 def mrs_payload(home: Path, profile: str, refresh: bool) -> dict:
     coll, view = _view(home, profile, refresh)
-    maybe_auto_audit(home, coll, view)
+    coming = maybe_auto_audit(home, coll, view)
+    for item in view["items"]:
+        if item["ref"] in coming and item["audit_state"] == "none":
+            item["audit_state"] = "pending"
     out = dict(view, items=[mg_collect.public(i) for i in view["items"]], timing=dict(coll.last_stats))
     return out
 
 
 # ---- audit hooks ----
 def audit_candidates(home: Path, profile: str, force: bool = False) -> list[dict]:
-    """Renovate items that need an audit for their head sha (W3 hook); `force` includes finished and failed ones."""
+    """Renovate items that need an audit of their bump (W3 hook); `force` includes finished and failed ones."""
     _coll, view = _view(home, profile)
     return mg_store.needing_audit(home, view["items"], force)
 
 
-def maybe_auto_audit(home: Path, coll: mg_collect.Collector, view: dict) -> None:
+def maybe_auto_audit(home: Path, coll: mg_collect.Collector, view: dict) -> set[str]:
+    """Start an audit job for the items needing one; their refs, also when a running job makes them wait a pass."""
     if not coll.settings["auto_audit"] or not _audit_available():
-        return
+        return set()
     items = mg_store.needing_audit(home, view["items"])
     if items:
         try:
             _start_audit(home, coll, items)
         except ServiceError:
-            return
+            pass
+    return {i["ref"] for i in items}
 
 
 def _audit_available() -> bool:
@@ -303,6 +308,8 @@ def start_audit(home: Path, profile: str, pid: int, iid: int, body) -> dict:
         raise ServiceError(403, "colleague's MR: read only")
     if item["owner"] != "renovate":
         raise ServiceError(422, "only Renovate MRs are audited")
+    if not mg_store.auditable(item):
+        raise ServiceError(422, "no Renovate package in the MR title or description")
     return {"job_id": _start_audit(home, coll, [item])}
 
 
@@ -310,7 +317,7 @@ def start_audit_all(home: Path, profile: str, body) -> dict:
     if body is not None and not isinstance(body, dict):
         raise ServiceError(422, "body must be an object")
     coll, view = _view(home, profile)
-    items = [i for i in view["items"] if i["owner"] == "renovate" and not i["draft"]]
+    items = [i for i in view["items"] if mg_store.auditable(i) and not i["draft"]]
     if not items:
         raise ServiceError(422, "no Renovate MRs to audit")
     return {"job_id": _start_audit(home, coll, items)}

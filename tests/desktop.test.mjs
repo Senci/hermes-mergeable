@@ -1032,7 +1032,7 @@ const iconOf = n => kids(n).find(c => c.props && c.props['data-codicon'])
 t('chips: the D78 icon map is one table and the conflict icon is one constant', () => {
   assert.deepEqual(M.CHIP_ICON, {
     draft: 'git-pull-request-draft', renovate: 'robot', colleague: 'person', importance: 'flame', ease: 'tools', escalated: 'sparkle', unsure: 'question',
-    running: 'loading', stale: 'history', error: 'error', batch: 'smiley', mergeable: 'git-pull-request-done', rebase: 'git-pull-request-create',
+    running: 'loading', stale: 'history', unaudited: 'circle-large-outline', unauditable: 'circle-slash', error: 'error', batch: 'smiley', mergeable: 'git-pull-request-done', rebase: 'git-pull-request-create',
     conflict: 'git-pull-request-new-changes', noci: 'workspace-untrusted'
   })
   assert.equal(M.CONFLICT_ICON, 'git-pull-request-new-changes')
@@ -1103,6 +1103,36 @@ t('pane chips: draft, batch, mergeable, no CI, conflict and the audit states use
   if (plain) assert.ok(icons(plain.ref).some(c => c[1] === 'git-pull-request-done'))
   assert.ok(icons('acme/bravo-infra!394').every(c => c[2] === false || c[1] === 'loading'), 'only the loading chip spins')
   app.stop()
+})
+
+t('rows without a rating are dimmed and pulse while an audit is on its way; unauditable and rated rows look normal', async () => {
+  const world = makeWorld()
+  const items = world.data['conn-a|default'].items
+  const by = ref => items.find(i => i.ref === ref)
+  Object.assign(by('acme/bravo-infra!396'), { audit: null, audit_state: 'pending' })
+  Object.assign(by('acme/bravo-infra!394'), { audit: null, audit_state: 'none' })
+  Object.assign(by('acme/bravo-infra!370'), { audit: null, audit_state: 'unauditable' })
+  const app = boot({ world })
+  const m = app.pane()
+  await loaded(m)
+  const cls = ref => row(m, ref).props.className.split(' ')
+  const state = ref => chipNodes(m, row(m, ref)).filter(n => n.props['data-chip'] === 'audit-state')
+    .map(n => [iconOf(n).props['data-codicon'], /(^| )codicon-modifier-spin( |$)/.test(iconOf(n).props.className)])
+  assert.ok(cls('acme/bravo-infra!396').includes('mg-await') && cls('acme/bravo-infra!396').includes('pulse'))
+  assert.deepEqual(state('acme/bravo-infra!396'), [['loading', true]])
+  assert.ok(cls('acme/bravo-infra!394').includes('mg-await') && !cls('acme/bravo-infra!394').includes('pulse'))
+  assert.deepEqual(state('acme/bravo-infra!394'), [['circle-large-outline', false]])
+  assert.ok(!cls('acme/bravo-infra!370').includes('mg-await'))
+  assert.deepEqual(state('acme/bravo-infra!370'), [['circle-slash', false]])
+  for (const it of items.filter(i => i.owner !== 'renovate' || i.audit)) assert.ok(!cls(it.ref).includes('mg-await'), it.ref)
+  assert.equal(L.awaiting({ owner: 'renovate', audit: { verdict: 'merge' }, audit_state: 'queued' }), null, 'an old rating stays at full strength while a re-audit runs')
+  app.stop()
+  const app2 = boot({ world })
+  const page = app2.page()
+  await until(() => rows(page).length > 0)
+  assert.equal(row(page, 'acme/bravo-infra!396').props.className, 'mg-await pulse')
+  assert.equal(row(page, 'acme/bravo-infra!370').props.className, undefined)
+  app2.stop()
 })
 
 t('page chips: icon plus label in the State, Owner and Audit columns, the tooltip on the chip', async () => {

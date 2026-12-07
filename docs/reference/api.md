@@ -15,7 +15,7 @@ gateway. Handlers are plain `def`, so GitLab calls and SQLite run in the thread 
 | `POST /mrs/{project_id}/{iid}/merge` | `{expected_sha}` | 202 `{job_id}` |
 | `POST /mrs/{project_id}/{iid}/retry-pipeline` | `{}` or `{expected_sha}` | 202 `{job_id}` |
 | `POST /mrs/{project_id}/{iid}/ready` | `{}` or `{expected_sha}` | 202 `{job_id}` |
-| `POST /mrs/{project_id}/{iid}/audit` | `{}` or `{expected_sha}` | 202 `{job_id}`; Renovate MRs only |
+| `POST /mrs/{project_id}/{iid}/audit` | `{}` or `{expected_sha}` | 202 `{job_id}`; Renovate MRs with a parsed package only (422 otherwise) |
 | `POST /mrs/{project_id}/{iid}/renovate-hold` | `{package, until}` | 202 `{job_id}` |
 | `POST /audit/all` | `{}` | 202 `{job_id}` |
 | `POST /batch/trivial` | `{refs, shas}` | 202 `{job_id}` |
@@ -74,7 +74,7 @@ Top level:
 | `files_changed`, `user_notes_count` | int | |
 | `renovate` | object or null | `{package, from, to, update_type}` for a Renovate MR |
 | `audit` | object or null | the rating, below; kept visible while `audit_state` is `queued`, `running`, `error` or `stale` |
-| `audit_state` | string | `none`, `queued`, `running`, `done`, `stale`, `error` |
+| `audit_state` | string | `none`, `pending` (auto audit queues it next), `queued`, `running`, `done`, `stale` (the bump changed), `error`, `unauditable` (no package parsed) |
 | `session` | object or null | `{id, profile, title, score}` of the Hermes session that made the branch |
 | `reviewers` | array | user names asked to review |
 | `last_note` | object or null | `{author, at}` of the newest note that is not a system note |
@@ -116,7 +116,7 @@ toast. The route is useful from `curl` with a session token.
 
 ## Files the backend keeps
 
-All under `$HERMES_HOME/mergeable/`: `audits.db` (audits keyed by `ref` and head sha), `facts.json`
+All under `$HERMES_HOME/mergeable/`: `audits.db` (audits keyed by `ref` and head sha, matched by bump key across Renovate rebases), `facts.json`
 (per-MR facts, so a restart starts warm), `actions.log` (one JSON line per GitLab write:
 `{at, job, action, ref, sha_before, sha_after, result}`) and a private `tmp/` for the query files
 of audit calls.

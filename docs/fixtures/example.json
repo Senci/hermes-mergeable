@@ -334,6 +334,104 @@
       }
     },
     {
+      "ref": "cyberdyne/skynet-lite!15",
+      "project": "cyberdyne/skynet-lite",
+      "project_id": 104,
+      "iid": 15,
+      "title": "warp-core-sdk 2.4.0 to 2.5.0",
+      "full_title": "chore(deps): update warp-core-sdk to v2.5.0",
+      "author": "group_42_bot_c0ffee",
+      "owner": "renovate",
+      "draft": false,
+      "created_at": "2026-10-22T15:10:00Z",
+      "age_days": 0,
+      "updated_at": "2026-10-22T15:10:00Z",
+      "sha": "7c1d5e93a0b84f2e6d1c9a07b3e58f42d6a1c0e9",
+      "source_branch": "renovate/warp-core-sdk-2.x",
+      "target_branch": "main",
+      "web_url": "https://gitlab.example.com/cyberdyne/skynet-lite/-/merge_requests/15",
+      "merge_status": "mergeable",
+      "has_conflicts": false,
+      "merge_method": "merge",
+      "pipeline": {
+        "status": "success",
+        "url": "https://gitlab.example.com/cyberdyne/skynet-lite/-/pipelines/9015"
+      },
+      "files_changed": 1,
+      "user_notes_count": 0,
+      "renovate": {
+        "package": "warp-core-sdk",
+        "from": "2.4.0",
+        "to": "2.5.0",
+        "update_type": "minor"
+      },
+      "audit": null,
+      "audit_state": "none",
+      "session": null,
+      "reviewers": [],
+      "last_note": null,
+      "can": {
+        "rebase": false,
+        "merge": true,
+        "renovate_rebase": false,
+        "reason": "Ready to merge",
+        "rebase_reason": "Already current with main"
+      },
+      "trivial": {
+        "in_batch": false,
+        "miss": "no audit yet"
+      }
+    },
+    {
+      "ref": "cyberdyne/skynet-lite!16",
+      "project": "cyberdyne/skynet-lite",
+      "project_id": 104,
+      "iid": 16,
+      "title": "Lock file maintenance",
+      "full_title": "chore(deps): lock file maintenance",
+      "author": "group_42_bot_c0ffee",
+      "owner": "renovate",
+      "draft": false,
+      "created_at": "2026-10-22T06:00:00Z",
+      "age_days": 1,
+      "updated_at": "2026-10-22T06:00:00Z",
+      "sha": "e2a94c07d6b13f58a0c7e91d4b26f3a85c0d71b4",
+      "source_branch": "renovate/lock-file-maintenance",
+      "target_branch": "main",
+      "web_url": "https://gitlab.example.com/cyberdyne/skynet-lite/-/merge_requests/16",
+      "merge_status": "mergeable",
+      "has_conflicts": false,
+      "merge_method": "merge",
+      "pipeline": {
+        "status": "success",
+        "url": "https://gitlab.example.com/cyberdyne/skynet-lite/-/pipelines/9016"
+      },
+      "files_changed": 1,
+      "user_notes_count": 0,
+      "renovate": {
+        "package": null,
+        "from": null,
+        "to": null,
+        "update_type": null
+      },
+      "audit": null,
+      "audit_state": "unauditable",
+      "session": null,
+      "reviewers": [],
+      "last_note": null,
+      "can": {
+        "rebase": false,
+        "merge": true,
+        "renovate_rebase": false,
+        "reason": "Ready to merge",
+        "rebase_reason": "Already current with main"
+      },
+      "trivial": {
+        "in_batch": false,
+        "miss": "no audit yet"
+      }
+    },
+    {
       "ref": "tyrell/voight-kampff!8",
       "project": "tyrell/voight-kampff",
       "project_id": 103,

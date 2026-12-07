@@ -7,7 +7,7 @@ import { Table, cell } from 'hermes-plugin-ui-kit/table.js'
 import { createRoute } from 'hermes-plugin-ui-kit/route.js'
 
 import { openExternal, reveal, useMrs, postMr } from './data.js'
-import { auditOf, fmtClock, fmtUtc, plural, refLabel, sessionKind, summarize, tableItems } from './logic.js'
+import { auditOf, awaiting, fmtClock, fmtUtc, plural, refLabel, sessionKind, summarize, tableItems } from './logic.js'
 import { CHIP_ICON, EASE_TONE, IMPORTANCE_TONE, PANE_ID, VERDICT_TONE } from './model.js'
 import { useNotifier } from './notify.js'
 import { Actions, Age, Chips, Dot, HeaderTools, JobStrip, RowJob, Surface, Tool, say, unreachable, where } from './view.js'
@@ -46,7 +46,9 @@ function MrTable({ items, open, now, onOpen }) {
         empty: { title: 'No open merge requests' },
         renderRow: it => {
           const a = auditOf(it)
-          return h('tr', { key: it.ref, 'data-row': it.ref, className: open === it.ref ? 'hit' : undefined, onClick: () => onOpen(it.ref) },
+          const wait = awaiting(it)
+          const cls = [open === it.ref ? 'hit' : '', wait ? 'mg-await' : '', wait && wait.pulse ? 'pulse' : ''].filter(Boolean).join(' ')
+          return h('tr', { key: it.ref, 'data-row': it.ref, className: cls || undefined, onClick: () => onOpen(it.ref) },
             h('td', { style: nw, className: 'mg-mono' }, h(Link, { url: it.web_url, title: it.ref }, refLabel(it))),
             h('td', { style: { ...cell, minWidth: 240 } }, it.title, h(RowJob, { it })),
             h('td', { style: nw }, it.owner === 'self' ? 'me' : h(Chips, { it, iconOnly: false, group: 'owner' })),
@@ -115,7 +117,7 @@ function Body({ q }) {
       h('h2', { className: 'mg-h2' }, 'Renovate audits'),
       audited.length
         ? h('div', { className: 'mg-cards', 'data-audits': '1' }, audited.map(it => h(AuditCard, { key: it.ref, it, hit: open === it.ref })))
-        : h('p', { className: 'mg-count', 'data-empty': 'audits' }, 'No audit has run yet. A Renovate MR gets one when its head commit changes, or from its More menu.')))
+        : h('p', { className: 'mg-count', 'data-empty': 'audits' }, 'No audit has run yet. A Renovate MR gets one when its bump is new or changed, or from its More menu.')))
 }
 
 export function MergeablePage() {

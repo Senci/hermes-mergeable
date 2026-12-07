@@ -286,9 +286,9 @@ export function HeaderTools({ q, children }) {
       h('span', { className: 'mg-tw' },
         h(Button, { size: 'xs', variant: 'secondary', 'data-act': 'trivial', disabled: !n, onClick: () => ask({ kind: 'trivial', plan: trivialPlan(items) }) },
           h(Codicon, { name: 'git-merge' }), 'Trivial ', h('span', { 'data-trivial-n': '1' }, n)))),
-    h(Tool, { icon: 'refresh', label: 'Refresh (collector plus audits for changed heads)', act: 'refresh', disabled: !!busy || q.isFetching, spinning: busy === 'refresh' || q.isFetching, onClick: wrap('refresh', refresh) }),
+    h(Tool, { icon: 'refresh', label: 'Refresh (collector plus audits for new or changed bumps)', act: 'refresh', disabled: !!busy || q.isFetching, spinning: busy === 'refresh' || q.isFetching, onClick: wrap('refresh', refresh) }),
     h(Tool, { icon: 'copy', label: 'Copy status as Markdown', act: 'copy-status', disabled: !q.data || busy === 'copy status', onClick: copyStatus }),
-    h(Tool, { icon: 'debug-rerun', label: 'Re-audit all (ignores the head-sha cache)', act: 'audit-all', disabled: !!busy, onClick: wrap('re-audit all', auditAll) }),
+    h(Tool, { icon: 'debug-rerun', label: 'Re-audit all (ignores the audit cache)', act: 'audit-all', disabled: !!busy, onClick: wrap('re-audit all', auditAll) }),
     h(Tool, { icon: 'settings-gear', label: 'Settings (Settings, Plugins, Mergeable)', act: 'settings', onClick: () => host.navigate(settingsHref()) }),
     children)
 }

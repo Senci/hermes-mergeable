@@ -32,6 +32,10 @@ export const CSS = `
 .mg-row{padding:6px 6px 6px 12px;border-bottom:1px solid var(--ui-stroke-tertiary);cursor:pointer;outline:none}
 .mg-row:hover,.mg-row:focus-visible{background:var(--ui-row-hover-background)}
 .mg-row.open{background:color-mix(in srgb,var(--ui-accent) 6%,transparent)}
+.mg-await .mg-l1,.mg-await .mg-ref,.mg-await .mg-tags,.mg-tbl tr.mg-await td:not(:last-child){opacity:.5}
+.mg-await.pulse .mg-l1,.mg-await.pulse .mg-ref,.mg-await.pulse .mg-tags,.mg-tbl tr.mg-await.pulse td:not(:last-child){animation:mg-pend 1.8s ease-in-out infinite}
+@keyframes mg-pend{0%,100%{opacity:.4}50%{opacity:.75}}
+@media (prefers-reduced-motion:reduce){.mg-await.pulse *,.mg-tbl tr.mg-await.pulse td{animation:none!important}}
 .mg-l1{display:flex;align-items:center;gap:6px;min-width:0}
 .mg-ttl{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mg-age{font-size:10.5px;color:var(--ui-text-tertiary);font-variant-numeric:tabular-nums;white-space:nowrap}

@@ -5,11 +5,15 @@ An audit rates one Renovate bump; it never merges anything.
 
 ## When audits run by themselves
 
-With `auto_audit` on (default), a refresh audits every non-draft Renovate MR whose head commit has
-no finished, queued or running audit. An audit is cached per MR and head sha, so the same head is
-never audited twice, and a new head makes the old rating `stale` until the new audit lands. An
-audit that failed is not retried on every refresh (that would loop on a broken model call); it
-waits for you.
+With `auto_audit` on (default), a refresh audits every non-draft Renovate MR whose bump has no
+finished, queued or running audit. An audit is cached per MR and bump (package, update type, from
+and to version), so a Renovate rebase keeps the rating and calls no model; a new version or range
+makes the old rating `stale` until the new audit lands. An audit that failed is not retried on every
+refresh (that would loop on a broken model call); it waits for you. A Renovate MR whose title and
+description name no package is `not auditable` and is never sent to a model.
+
+Each model call runs as a short Hermes session that the plugin deletes as soon as the reply is
+read, so audits leave nothing in the Sessions sidebar. The rating itself lives in `audits.db`.
 
 ## Re-audit one MR
 
@@ -26,8 +30,10 @@ a second request is answered with 423.
 
 | Chip | Meaning |
 |---|---|
-| `loading` (spinning) | queued or running |
-| `history` | stale: the MR head moved since this audit |
+| `loading` (spinning), row dimmed and pulsing | pending (the next refresh queues it), queued or running |
+| `circle-large-outline`, row dimmed | not audited: auto audit is off or the MR is a draft |
+| `circle-slash` | not auditable: no package name found |
+| `history` | stale: the bump changed since this audit |
 | `error` | the last audit failed; the job step says why |
 | importance and ease chips, `sparkle`, `question` | a finished audit; `sparkle` means the first model was not sure and a stronger one decided; `question` means the final answer is still not sure |
 

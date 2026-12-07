@@ -59,6 +59,8 @@ export const CHIP_ICON = {
   unsure: 'question',
   running: 'loading',
   stale: 'history',
+  unaudited: 'circle-large-outline',
+  unauditable: 'circle-slash',
   error: 'error',
   batch: 'smiley',
   mergeable: 'git-pull-request-done',

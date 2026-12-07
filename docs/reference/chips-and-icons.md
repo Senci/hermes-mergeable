@@ -18,8 +18,10 @@ the rules that decide when a chip shows are `chipsOf` in [`desktop/src/logic.js`
 | Ease | `tools` | green for trivial and easy, amber for medium, red for hard | the MR has an audit |
 | Escalated | `sparkle` | amber | the audit was decided by a stronger model after a first model was not sure |
 | Not sure | `question` | outline | the audit confidence is not `sure` |
-| Audit queued or running | `loading`, spinning | muted | `audit_state` is `queued` or `running` |
-| Audit stale | `history` | amber | the head moved since the audit |
+| Audit pending, queued or running | `loading`, spinning | muted | `audit_state` is `pending`, `queued` or `running`; a row without a rating is dimmed and pulses |
+| Not audited | `circle-large-outline` | outline | `audit_state` is `none` (auto audit off or a draft); the row is dimmed |
+| Not auditable | `circle-slash` | outline | `audit_state` is `unauditable`: no package name in the title or description |
+| Audit stale | `history` | amber | the bump changed since the audit |
 | Audit failed | `error` | red | the last audit run failed |
 | In the trivial batch | `smiley` | green | the MR is in the batch (replaces Mergeable) |
 | Mergeable | `git-pull-request-done` | green | state `mergeable`, not in the batch |

@@ -103,6 +103,13 @@ def parse_renovate(title: str, description: str | None) -> dict:
     return {"package": None, "from": None, "to": None, "update_type": None}
 
 
+def bump_key(parsed: dict | None) -> str | None:
+    """What an audit rates: package, update type and range. A Renovate rebase keeps it, a new target changes it."""
+    if not parsed or not parsed.get("package"):
+        return None
+    return "|".join(str(parsed.get(k) or "") for k in ("package", "update_type", "from", "to"))
+
+
 def renovate_title(parsed: dict, fallback: str) -> str:
     """`<package> <from> to <to>` with the registry prefix dropped, the prototype's pane title."""
     if not parsed.get("package") or not parsed.get("to"):

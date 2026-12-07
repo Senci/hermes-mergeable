@@ -20,7 +20,7 @@ reopened here: a new question is a new row.
 | D63 | The row menu has Open in GitLab, Open pipeline, Retry failed pipeline, Copy branch and glab command, Mark ready, Re-run audit and Add Renovate hold rule (drafted as its own MR). Close and Approve are not built. |
 | D65 | A Trivial batch button lists every matching MR in landing order with its rebases and pipeline cost; that list is the go for exactly those MRs. The backend re-checks the set, refuses if it changed, lands one MR at a time and stops at the first failure. |
 | D66 | The default trivial rules: a Renovate MR whose audit says merge, trivial and sure; an own MR titled `chore`, `ci`, `docs` or `build` that changes at most 10 files; one rebase allowed; source branch deleted after merge. Never a draft, a colleague's MR, a red pipeline or a conflict. |
-| D68 | Global actions: Trivial, Refresh, Settings, Copy status (a Markdown summary) and Re-audit all, which ignores the head-sha cache. Not built: a GitLab list link, and Rebase all stale (in fast-forward projects every merge makes the others stale again). |
+| D68 | Global actions: Trivial, Refresh, Settings, Copy status (a Markdown summary) and Re-audit all, which ignores the audit cache. Not built: a GitLab list link, and Rebase all stale (in fast-forward projects every merge makes the others stale again). |
 
 ## Renovate audits
 
@@ -30,6 +30,7 @@ reopened here: a new question is a new row.
 | D61 | An audit runs when an MR's head changes and is cached per project, MR and head sha in `audits.db`; a row action forces a re-run. |
 | D69 | The model is called through a tool-less `hermes chat --oneshot ... -t clarify` child, not through `ctx.llm`, which a dashboard router does not get. Changelog text is untrusted, so the child has no tools. |
 | D77 | The model sees the release notes plus up to 150 lines of the project's own repository text; lines with secret words or key shapes are dropped. |
+| D111 | Amends D61 and D69. An audit is keyed on the bump (package, update type, from, to) as well as the head sha: a Renovate rebase reuses the finished audit, only a changed bump re-audits; rows from before the key count when their `releases_read` names the target. Renovate MRs without a parsed package are `unauditable`, never sent. Each model call's session is deleted once its reply is read, because the desktop lists `--source tool` sessions. Rows without a rating are dimmed and pulse while an audit is pending, queued or running. One prompt for all MRs and cross-project bundling were rejected: one bad reply would void every rating, the notes do not fit one context, and only 2 of 103 recent Renovate MRs shared a bump across projects. |
 
 ## Settings
 

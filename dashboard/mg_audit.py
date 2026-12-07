@@ -4,11 +4,12 @@
 fetches every release note of the bump range from GitHub (releases, CHANGELOG sections, GHSA advisories,
 official-images commits for digest bumps), asks the first model of `audit_models` and escalates to the next
 one (with the first reply as `first_pass`) when it is not sure or its reply fails validation, and returns the
-audit dict. The job stores it under `<ref>@<sha>` through mg_store.put_audit and keeps the state rows.
+audit dict. The job stores it under `<ref>@<sha>` with its bump key through mg_store.put_audit and keeps the state rows.
 
 The model call is `hermes chat --query-file <0600 file> ... --safe-mode --source tool -t clarify`: the notes
 are third-party text, so the child gets no tools (`-t clarify`, the tool-less form; `-t none` is rejected),
-the text travels in a file never in argv, and `--source tool` keeps the call out of the Sessions sidebar.
+the text travels in a file never in argv. The desktop lists `--source tool` sessions all the same, so each
+call's session is deleted once the reply is read: the audit lives in mg_store, the session holds nothing else.
 Ported from the Renovate audit prototype; its enums, `parse_reply` and caps are kept.
 """
 
@@ -64,6 +65,7 @@ ENUMS = {
     "confidence": {"sure", "not_sure"},
 }
 FENCE = "audit-input"
+SESSION_LINE = re.compile(r"^session_id: (\S+)$", re.M)
 
 _CACHE: dict[str, tuple[float, Any]] = {}
 _CACHE_LOCK = threading.Lock()
@@ -373,13 +375,30 @@ def call_model(home: Path, model: str, text: str, timeout: float | None = None) 
         except subprocess.TimeoutExpired:
             with contextlib.suppress(ProcessLookupError):
                 os.killpg(proc.pid, signal.SIGKILL)
-            proc.communicate()
+            _, err = proc.communicate()
+            drop_session(home, err)
             raise RuntimeError(f"{model} timed out after {timeout or CALL_TIMEOUT}s") from None
+        drop_session(home, err)
         if proc.returncode != 0:
             raise RuntimeError(f"{model}: hermes exited {proc.returncode}: {' '.join((err or '').split())[:150]}")
         return out
     finally:
         query_file.unlink(missing_ok=True)
+
+
+def drop_session(home: Path, stderr: str | None) -> None:
+    """Delete the child's session named on its `session_id:` stderr line (best effort, logged on failure)."""
+    found = SESSION_LINE.search(stderr or "")
+    if not found:
+        return
+    argv = ["hermes", "-p", profile_of(home), "sessions", "delete", "-y", found.group(1)]
+    try:
+        done = subprocess.run(argv, env=child_env(), stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        log.warning("mergeable: audit session %s not deleted", found.group(1), exc_info=True)
+        return
+    if done.returncode != 0:
+        log.warning("mergeable: audit session %s not deleted: %s", found.group(1), " ".join((done.stderr or "").split())[:150])
 
 
 def split_reply(stdout: str) -> str:

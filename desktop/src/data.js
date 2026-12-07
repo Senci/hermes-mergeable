@@ -37,7 +37,7 @@ export function useMrs() {
   return { ...q, conn, profile }
 }
 
-// Refresh button: the backend re-collects (and audits changed heads), the answer replaces the cache entry
+// Refresh button: the backend re-collects (and audits changed bumps), the answer replaces the cache entry
 // of the scope the click came from, even if the window switched backends meanwhile.
 export async function refresh() {
   const key = [...here(), 'mrs']

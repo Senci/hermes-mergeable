@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 import unittest
 from unittest import mock
 
@@ -292,6 +293,64 @@ class TestAuditRead(ApiCase):
         self.assertNotIn("acme/echo-deploy!9", {i["ref"] for i in self.svc.audit_candidates(self.home, "p")})
         self.store.set_state(self.home, "acme/echo-deploy!9", self.item("acme/echo-deploy!9")["sha"], "running")
         self.assertNotIn("acme/echo-deploy!9", {i["ref"] for i in self.svc.audit_candidates(self.home, "p", force=True)})
+
+    def move_head(self, ref_key, to=None):
+        state = self.world.load()
+        mr = state["mrs"][ref_key]
+        mr["sha"] = "e" * 40
+        if to:
+            mr["description"] = mr["description"].replace("v3.7.16", to)
+        self.world.save()
+
+    def test_an_audit_of_the_same_bump_survives_a_rebase(self):
+        self.standard()
+        item = self.item("acme/bravo-infra!3")
+        bump = sys.modules["mg_rules"].bump_key(item["renovate"])
+        self.store.put_audit(self.home, item["ref"], item["sha"], {"verdict": "merge"}, bump)
+        self.move_head("1/3")
+        moved = self.item("acme/bravo-infra!3", refresh=True)
+        self.assertEqual((moved["sha"], moved["audit_state"], moved["audit"]["sha"]), ("e" * 40, "done", item["sha"]))
+        self.assertNotIn("acme/bravo-infra!3", {i["ref"] for i in self.svc.audit_candidates(self.home, "p")})
+
+    def test_a_changed_bump_makes_the_audit_stale(self):
+        self.standard()
+        item = self.item("acme/bravo-infra!3")
+        self.store.put_audit(self.home, item["ref"], item["sha"], {"verdict": "merge"}, sys.modules["mg_rules"].bump_key(item["renovate"]))
+        self.move_head("1/3", to="v3.7.18")
+        self.assertEqual(self.item("acme/bravo-infra!3", refresh=True)["audit_state"], "stale")
+        self.assertIn("acme/bravo-infra!3", {i["ref"] for i in self.svc.audit_candidates(self.home, "p")})
+
+    def test_a_row_from_before_the_bump_column_counts_when_it_read_the_target_release(self):
+        self.standard()
+        item = self.item("acme/bravo-infra!3")
+        self.store.put_audit(self.home, item["ref"], item["sha"], {"verdict": "merge", "releases_read": ["v3.7.16"]})
+        self.store.put_audit(self.home, "acme/bravo-infra!3", "d" * 40, {"verdict": "hold", "releases_read": ["v3.7.15"]})
+        self.move_head("1/3")
+        moved = self.item("acme/bravo-infra!3", refresh=True)
+        self.assertEqual((moved["audit_state"], moved["audit"]["verdict"]), ("done", "merge"))
+
+    def test_an_old_database_gains_the_bump_column_on_the_next_write(self):
+        import sqlite3
+        directory = self.home / "mergeable"
+        directory.mkdir(parents=True)
+        conn = sqlite3.connect(directory / "audits.db")
+        conn.execute("create table audits (ref text not null, sha text not null, state text not null, audit text, error text,"
+                     " updated_at real not null, primary key (ref, sha))")
+        conn.execute("insert into audits values ('a!1', ?, 'done', '{\"verdict\": \"merge\"}', null, 1.0)", ("a" * 40,))
+        conn.commit()
+        conn.close()
+        self.assertIsNone(self.store.read_all(self.home)["a!1"][0]["bump"])
+        self.store.put_audit(self.home, "a!2", "b" * 40, {"verdict": "merge"}, "pkg|patch|1|2")
+        rows = self.store.read_all(self.home)
+        self.assertEqual((rows["a!1"][0]["audit"]["verdict"], rows["a!2"][0]["bump"]), ("merge", "pkg|patch|1|2"))
+
+    def test_a_renovate_mr_without_a_package_is_unauditable_not_an_error(self):
+        self.standard()
+        self.world.add_mr(1, 7, author=support.BOT, branch="renovate/lock-file-maintenance", title="chore(deps): lock file maintenance")
+        item = self.item("acme/bravo-infra!7", refresh=True)
+        self.assertEqual((item["audit_state"], item["audit"]), ("unauditable", None))
+        self.assertNotIn("acme/bravo-infra!7", {i["ref"] for i in self.svc.audit_candidates(self.home, "p", force=True)})
+        self.assert_http(422, self.api.audit, 1, 7, None)
 
     def test_set_state_refuses_done_and_unknown(self):
         for bad in ("done", "bogus"):

@@ -2,8 +2,9 @@
 
 The hooks the audit layer (mg_audit) uses are `put_audit`, `set_state` and `needing_audit`. The database
 is created on the first write; a read before that sees an empty store. Each row also carries the bump key
-(mg_rules.bump_key): a finished audit of the same bump still counts after Renovate rebases the MR, so only
-a changed package, update type or range leaves the old row behind as a `stale` audit.
+(mg_rules.bump_key): a finished audit of the same bump still counts after Renovate rebases the MR or
+reopens it as a new MR in the same project, so only a changed package, update type or range leaves the
+old row behind as a `stale` audit.
 """
 
 from __future__ import annotations
@@ -90,12 +91,27 @@ def _same_bump(row: dict, item: dict) -> bool:
     return bool(to) and isinstance(read, list) and to in {str(x).lstrip("v") for x in read}
 
 
-def _current(rows: list[dict], item: dict) -> dict | None:
-    """The row for the item's head sha, else a finished audit of the same bump (a Renovate rebase)."""
+def _project_of(ref: str) -> str:
+    return ref.rsplit("!", 1)[0]
+
+
+def _current(stored: dict[str, list[dict]], item: dict) -> dict | None:
+    """The row for the item's head sha, else a finished audit of the same bump: on this MR (a Renovate
+    rebase), then on another MR of the same project (Renovate closed and reopened it). The second needs
+    a stored bump key, since a legacy row's version match does not name the package."""
+    rows = stored.get(item["ref"], [])
     exact = next((r for r in rows if r["sha"] == item["sha"]), None)
     if exact is not None and exact["state"] != "error":
         return exact
-    return next((r for r in rows if _same_bump(r, item)), None) or exact
+    found = next((r for r in rows if _same_bump(r, item)), None)
+    if found is None:
+        key, project = mg_rules.bump_key(item.get("renovate")), _project_of(item["ref"])
+        found = max(
+            (r for ref, other in stored.items() if ref != item["ref"] and _project_of(ref) == project
+             for r in other if r["bump"] == key and _same_bump(r, item)),
+            key=lambda r: r["updated_at"], default=None,
+        )
+    return found or exact
 
 
 def auditable(item: dict) -> bool:
@@ -113,7 +129,7 @@ def attach(home: Path, items: list[dict]) -> None:
             item["audit_state"] = "unauditable"
             continue
         rows = stored.get(item["ref"], [])
-        current = _current(rows, item)
+        current = _current(stored, item)
         if current is not None:
             item["audit"], item["audit_state"] = current["audit"], current["state"]
             if current["state"] in ("queued", "running", "error") and current["audit"] is None:
@@ -201,7 +217,7 @@ def needing_audit(home: Path, items: list[dict], force: bool = False) -> list[di
     for item in items:
         if not auditable(item) or item["draft"]:
             continue
-        row = _current(stored.get(item["ref"], []), item)
+        row = _current(stored, item)
         state = row["state"] if row else "none"
         if state in ("queued", "running"):
             continue

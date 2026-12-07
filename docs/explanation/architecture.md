@@ -34,7 +34,7 @@ The audit does not use `ctx.llm`: that lives on the agent-side plugin context an
 to a dashboard router. The backend starts a child instead:
 `hermes -p <profile> chat --query-file <0600 file> --oneshot -Q -m <model> --provider anthropic --safe-mode --source tool -t clarify`.
 `-t clarify` is the form with no tools, which matters because release notes are third-party
-text. The desktop lists `--source tool` sessions anyway, so the backend deletes each call's session
+text. The desktop's project lanes list `--source tool` sessions anyway, so the backend deletes each call's session
 (`hermes sessions delete -y <id>`, the id from the child's `session_id:` stderr line) once the reply is read. Code fetches every release note,
 changelog section and advisory first, so the model only rates what it is given.
 

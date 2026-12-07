@@ -8,7 +8,7 @@ audit dict. The job stores it under `<ref>@<sha>` with its bump key through mg_s
 
 The model call is `hermes chat --query-file <0600 file> ... --safe-mode --source tool -t clarify`: the notes
 are third-party text, so the child gets no tools (`-t clarify`, the tool-less form; `-t none` is rejected),
-the text travels in a file never in argv. The desktop lists `--source tool` sessions all the same, so each
+the text travels in a file never in argv. The desktop's project lanes list `--source tool` sessions (Hermes PR 134756 is open), so each
 call's session is deleted once the reply is read: the audit lives in mg_store, the session holds nothing else.
 Ported from the Renovate audit prototype; its enums, `parse_reply` and caps are kept.
 """

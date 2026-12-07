@@ -312,6 +312,24 @@ class TestAuditRead(ApiCase):
         self.assertEqual((moved["sha"], moved["audit_state"], moved["audit"]["sha"]), ("e" * 40, "done", item["sha"]))
         self.assertNotIn("acme/bravo-infra!3", {i["ref"] for i in self.svc.audit_candidates(self.home, "p")})
 
+    def test_a_reopened_mr_of_the_same_bump_in_the_same_project_reuses_the_audit(self):
+        self.standard()
+        item = self.item("acme/bravo-infra!3")
+        self.store.put_audit(self.home, item["ref"], item["sha"], {"verdict": "hold"}, sys.modules["mg_rules"].bump_key(item["renovate"]))
+        self.world.add_renovate(1, 8)
+        self.world.add_renovate(2, 9)
+        items = {i["ref"]: i for i in self.mrs(refresh=True)["items"]}
+        self.assertEqual((items["acme/bravo-infra!8"]["audit_state"], items["acme/bravo-infra!8"]["audit"]["verdict"]), ("done", "hold"))
+        self.assertEqual(items["acme/echo-deploy!9"]["audit_state"], "none", "another project has its own repository context")
+        self.assertEqual({i["ref"] for i in self.svc.audit_candidates(self.home, "p")}, {"acme/echo-deploy!9"})
+
+    def test_a_legacy_row_is_not_shared_across_mrs(self):
+        self.standard()
+        item = self.item("acme/bravo-infra!3")
+        self.store.put_audit(self.home, item["ref"], item["sha"], {"verdict": "merge", "releases_read": ["v3.7.16"]})
+        self.world.add_renovate(1, 8)
+        self.assertEqual(self.item("acme/bravo-infra!8", refresh=True)["audit_state"], "none")
+
     def test_a_changed_bump_makes_the_audit_stale(self):
         self.standard()
         item = self.item("acme/bravo-infra!3")

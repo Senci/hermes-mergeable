@@ -7,7 +7,8 @@ An audit rates one Renovate bump; it never merges anything.
 
 With `auto_audit` on (default), a refresh audits every non-draft Renovate MR whose bump has no
 finished, queued or running audit. An audit is cached per MR and bump (package, update type, from
-and to version), so a Renovate rebase keeps the rating and calls no model; a new version or range
+and to version), so a Renovate rebase keeps the rating and calls no model, and so does a new MR that
+Renovate opens for the same bump in the same project; a new version or range
 makes the old rating `stale` until the new audit lands. An audit that failed is not retried on every
 refresh (that would loop on a broken model call); it waits for you. A Renovate MR whose title and
 description name no package is `not auditable` and is never sent to a model.

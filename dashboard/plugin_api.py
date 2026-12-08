@@ -16,7 +16,6 @@ modules beside this file; the dashboard imports this file by path, so the direct
 
 from __future__ import annotations
 
-import logging
 import sys
 from pathlib import Path
 
@@ -28,18 +27,11 @@ if _HERE not in sys.path:
 
 import mg_service as svc  # noqa: E402
 
-log = logging.getLogger(__name__)
 router = APIRouter()
 
 
 def _profile(home: Path) -> str:
-    try:
-        from hermes_cli.profiles import get_active_profile_name
-
-        return str(get_active_profile_name())
-    except Exception:
-        log.debug("mergeable: profile name falls back to the home directory name", exc_info=True)
-        return "default" if home.name == ".hermes" else home.name
+    return home.name if home.parent.name == "profiles" else "default"
 
 
 def _guard(call, *args):

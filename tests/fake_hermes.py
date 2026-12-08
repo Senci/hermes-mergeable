@@ -5,6 +5,7 @@ It accepts only the flags the real `hermes chat --help` (Hermes 0.22.5) lists fo
 else with exit 2 like argparse; `-t none` is refused as the real CLI does. The reply goes to stdout alone, and
 `Session: <id>`, a blank line and `session_id: <id>` go to stderr, as recorded from a real `-Q` call.
 `-p <profile> sessions delete -y <id>` appends {profile, session} to $FAKE_HERMES_LOG.deleted.
+A chat call records its own `tool` session in $FAKE_HERMES_STATE_DB (when set), as the real CLI does.
 Every call appends one JSON line to $FAKE_HERMES_LOG: argv, the query file's mode and text as read at call time,
 and whether the dashboard token leaked into the environment. Replies come from $FAKE_HERMES_SCRIPT:
 
@@ -16,6 +17,7 @@ and whether the dashboard token leaked into the environment. Replies come from $
 import json
 import os
 import re
+import sqlite3
 import sys
 import time
 
@@ -64,6 +66,16 @@ def tags_in(text):
     return [r["tag"] for r in doc.get("releases", []) + doc.get("changelog", [])]
 
 
+def record_session():
+    db = os.environ.get("FAKE_HERMES_STATE_DB")
+    if db:
+        conn = sqlite3.connect(db, timeout=10)
+        with conn:
+            conn.execute("create table if not exists sessions (id text primary key, source text not null, started_at real not null)")
+            conn.execute("insert or replace into sessions (id, source, started_at) values (?, 'tool', ?)", (SESSION_ID, time.time()))
+        conn.close()
+
+
 def main():
     argv = sys.argv[1:]
     if argv[2:5] == ["sessions", "delete", "-y"] and len(argv) == 6:
@@ -106,6 +118,7 @@ def main():
         reply = json.dumps(audit)
     else:
         reply = step.get("reply", "{}")
+    record_session()
     sys.stdout.write(reply + "\n")
     sys.stderr.write(f"Session: {SESSION_ID}\n\nsession_id: {SESSION_ID}\n")
     return 0

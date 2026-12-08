@@ -29,6 +29,21 @@ def open_readonly(path: Path) -> sqlite3.Connection:
     return sqlite3.connect("file:" + urllib.parse.quote(str(path)) + "?mode=ro", uri=True, timeout=5.0)
 
 
+def own_tool_session(profile_home: Path, session_id: str, not_before: float) -> bool:
+    """True only when that profile's state.db has `session_id` as a `tool` session started at or after `not_before`."""
+    db = profile_home / "state.db"
+    try:
+        conn = open_readonly(db)
+        try:
+            row = conn.execute("select source, started_at from sessions where id = ?", (session_id,)).fetchone()
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        log.warning("mergeable: cannot read %s to check session %s", db, session_id, exc_info=True)
+        return False
+    return bool(row) and row[0] == "tool" and isinstance(row[1], (int, float)) and row[1] >= not_before
+
+
 def state_dbs(home: Path, wanted: list[str]) -> list[tuple[str, Path]]:
     """(profile, state.db) for the default home and every profile, filtered by `wanted` (empty = all)."""
     home = Path(home)

@@ -17,10 +17,10 @@ The figure's labels, with the line each one is true at:
 | | the REST helper is the plugin context's `ctx.rest` | [`state.js:19`](../../desktop/src/state.js) |
 | | merge and trivial batch sit behind `ConfirmDialog` | [`view.js:49`](../../desktop/src/view.js), `view.js:76` |
 | | open the session that made an MR in a new tab | `data.js:147` |
-| dashboard/plugin_api.py | every route, as plain `def` handlers run by the thread pool | [`plugin_api.py:52`](../../dashboard/plugin_api.py) to `:119`, `:13` |
+| dashboard/plugin_api.py | every route, as plain `def` handlers run by the thread pool | [`plugin_api.py:44`](../../dashboard/plugin_api.py) to `:111`, `:13` |
 | glab api | argv lists only, `--hostname` from settings, never a shell | [`mg_glab.py:41`](../../dashboard/mg_glab.py), `:62` |
-| GitHub API | releases, changelog files, advisories, no token | [`mg_audit.py:103`](../../dashboard/mg_audit.py), `:120` |
-| hermes chat --oneshot -t clarify | the model call, no tools; models from `audit_models` | `mg_audit.py:337`, `:48`, `:456`; session deleted at `:389` |
+| GitHub API | releases, changelog files, advisories, no token | [`mg_audit.py:106`](../../dashboard/mg_audit.py), `:123` |
+| hermes chat --oneshot -t clarify | the model call, no tools; models from `audit_models` | `mg_audit.py:340`, `:49`, `:475`; session deleted at `:402` (ownership check `mg_sessions.py:32`) |
 | $HERMES_HOME/mergeable/ | `audits.db` keyed by ref and head sha, plus the bump key | [`mg_store.py:24`](../../dashboard/mg_store.py), `:35` |
 | | `facts.json`, the per-MR facts cache | [`mg_collect.py:88`](../../dashboard/mg_collect.py) |
 | | `actions.log`, one line per write | [`mg_actions.py:125`](../../dashboard/mg_actions.py) |
@@ -35,7 +35,7 @@ to a dashboard router. The backend starts a child instead:
 `hermes -p <profile> chat --query-file <0600 file> --oneshot -Q -m <model> --provider anthropic --safe-mode --source tool -t clarify`.
 `-t clarify` is the form with no tools, which matters because release notes are third-party
 text. The desktop's project lanes list `--source tool` sessions anyway, so the backend deletes each call's session
-(`hermes sessions delete -y <id>`, the id from the child's `session_id:` stderr line) once the reply is read. Code fetches every release note,
+(`hermes sessions delete -y <id>`, the id from the child's `session_id:` stderr line, never from the reply) once the reply is read, and only when that profile's state.db shows a `tool` session that began after the child started. Code fetches every release note,
 changelog section and advisory first, so the model only rates what it is given.
 
 ## One poll, one list

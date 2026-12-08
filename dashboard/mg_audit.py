@@ -34,6 +34,7 @@ from typing import Any
 import mg_glab
 import mg_jobs
 import mg_rules
+import mg_sessions
 
 log = logging.getLogger("mergeable.audit")
 
@@ -66,6 +67,8 @@ ENUMS = {
 }
 FENCE = "audit-input"
 SESSION_LINE = re.compile(r"^session_id: (\S+)$", re.M)
+# Seconds a child's session start may precede our own clock reading and still count as the child's.
+CLOCK_SLACK = 2
 
 _CACHE: dict[str, tuple[float, Any]] = {}
 _CACHE_LOCK = threading.Lock()
@@ -363,6 +366,7 @@ def call_model(home: Path, model: str, text: str, timeout: float | None = None) 
         os.fchmod(fd, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             fh.write(text)
+        started = time.time()
         try:
             proc = subprocess.Popen(
                 argv_for(profile_of(home), query_file, model), env=child_env(), stdin=subprocess.DEVNULL,
@@ -376,9 +380,9 @@ def call_model(home: Path, model: str, text: str, timeout: float | None = None) 
             with contextlib.suppress(ProcessLookupError):
                 os.killpg(proc.pid, signal.SIGKILL)
             _, err = proc.communicate()
-            drop_session(home, err)
+            drop_session(home, err, started)
             raise RuntimeError(f"{model} timed out after {timeout or CALL_TIMEOUT}s") from None
-        drop_session(home, err)
+        drop_session(home, err, started)
         if proc.returncode != 0:
             raise RuntimeError(f"{model}: hermes exited {proc.returncode}: {' '.join((err or '').split())[:150]}")
         return out
@@ -386,10 +390,25 @@ def call_model(home: Path, model: str, text: str, timeout: float | None = None) 
         query_file.unlink(missing_ok=True)
 
 
-def drop_session(home: Path, stderr: str | None) -> None:
-    """Delete the child's session named on its `session_id:` stderr line (best effort, logged on failure)."""
+def profile_home(home: Path) -> Path:
+    """HERMES_HOME of the profile the child runs under, resolved like `hermes -p` (from the hermes root)."""
+    root = Path(child_env().get("HERMES_HOME") or Path.home() / ".hermes")
+    if root.parent.name == "profiles":
+        root = root.parent.parent
+    profile = profile_of(home)
+    return root if profile == "default" else root / "profiles" / profile
+
+
+def drop_session(home: Path, stderr: str | None, started: float) -> None:
+    """Delete the child's session named on its `session_id:` stderr line (best effort, logged on failure).
+
+    Only stderr is read (stdout is the model's reply), and only the child's own fresh `tool` session goes.
+    """
     found = SESSION_LINE.search(stderr or "")
     if not found:
+        return
+    if not mg_sessions.own_tool_session(profile_home(home), found.group(1), started - CLOCK_SLACK):
+        log.warning("mergeable: session %s is not this audit's own tool session, not deleted", found.group(1))
         return
     argv = ["hermes", "-p", profile_of(home), "sessions", "delete", "-y", found.group(1)]
     try:

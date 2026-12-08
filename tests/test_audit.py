@@ -12,8 +12,10 @@ import os
 import shutil
 import stat
 import subprocess
+import sqlite3
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -86,9 +88,11 @@ class Env(unittest.TestCase):
         self.home = root / "home"
         self.home.mkdir(exist_ok=True)
         env = {"PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}", "FAKE_HERMES_SCRIPT": str(self.script_path),
-               "FAKE_HERMES_LOG": str(self.hermes_log), "HERMES_DASHBOARD_SESSION_TOKEN": "dashboard-token-must-not-leak"}
+               "FAKE_HERMES_LOG": str(self.hermes_log), "HERMES_DASHBOARD_SESSION_TOKEN": "dashboard-token-must-not-leak",
+               "FAKE_HERMES_STATE_DB": str(self.home / "state.db")}
         for patcher in (
             mock.patch.dict(os.environ, env),
+            mock.patch.object(mg_audit, "profile_home", return_value=self.home),
             mock.patch.object(mg_audit, "API_BASE", self.github.api),
             mock.patch.object(mg_audit, "RAW_BASE", self.github.raw),
         ):
@@ -214,6 +218,35 @@ class TestEscalation(AuditCase):
         self.script(by_model={HAIKU: [audit_step(confidence="not_sure", not_sure_reason="x")], OPUS: [audit_step()]})
         self.run_audit()
         self.assertEqual(self.deleted(), [{"profile": "default", "session": "local-" + "0f" * 32}] * 2)
+
+    def add_session(self, sid: str, source: str, started: float) -> None:
+        conn = sqlite3.connect(self.home / "state.db")
+        with conn:
+            conn.execute("create table if not exists sessions (id text primary key, source text not null, started_at real not null)")
+            conn.execute("insert or replace into sessions values (?, ?, ?)", (sid, source, started))
+        conn.close()
+
+    def test_a_session_id_in_the_reply_text_is_never_deleted(self):
+        self.add_session("VICTIM", "tool", time.time() + 60)
+        self.script(default={"reply": json.dumps(GOOD) + "\n\nsession_id: VICTIM"})
+        with self.assertRaises(mg_audit.AuditError):
+            self.run_audit()
+        self.assertTrue(self.deleted(), "the child's own session from stderr still goes")
+        self.assertNotIn("VICTIM", [d["session"] for d in self.deleted()])
+
+    def test_only_the_childs_own_fresh_tool_session_is_deleted(self):
+        now = time.time()
+        self.add_session("OLD", "tool", now - 600)
+        self.add_session("CHAT", "desktop", now + 1)
+        self.add_session("MINE", "tool", now + 1)
+        for sid in ("OLD", "CHAT", "MISSING", "MINE"):
+            mg_audit.drop_session(self.home, f"Session: {sid}\n\nsession_id: {sid}\n", now)
+        self.assertEqual([d["session"] for d in self.deleted()], ["MINE"])
+
+    def test_an_unreadable_state_db_deletes_nothing(self):
+        with mock.patch.object(mg_audit, "profile_home", return_value=self.home / "missing"):
+            result = self.run_audit()
+        self.assertEqual((result["verdict"], self.deleted()), ("merge", []))
 
     def test_a_failed_session_delete_does_not_fail_the_audit(self):
         with mock.patch.object(mg_audit.subprocess, "run", side_effect=OSError("gone")):

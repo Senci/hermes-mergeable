@@ -5,7 +5,7 @@ Mergeable has two kinds of settings, in two places, because two different parts 
 | Where | What | Kept in |
 |---|---|---|
 | Settings, Plugins, Mergeable, **Display** | what the pane and page show, the age limits, sort, poll interval, notifications | this machine (the plugin's storage) |
-| Settings, Plugins, Mergeable, **Agent settings** | GitLab host, which projects, trivial rules, merge behaviour, audit models | the profile (`plugins.entries.mergeable.settings` in its config) |
+| Settings, Plugins, Mergeable, **Agent settings** | GitLab host, which projects, which account counts as Renovate, trivial rules, merge behaviour, audit models | the profile (`plugins.entries.mergeable.settings` in its config) |
 
 The backend enforces the second kind, so it lives with the profile. Every key and default is in
 [reference/settings.md](../reference/settings.md).

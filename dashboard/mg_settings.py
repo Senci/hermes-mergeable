@@ -20,6 +20,7 @@ SCHEMA: dict[str, tuple[str, Any]] = {
     "include_groups": ("array", []),
     "exclude_projects": ("array", []),
     "renovate_branch_prefix": ("string", "renovate/"),
+    "renovate_usernames": ("array", []),
     "session_profiles": ("array", []),
     "auto_audit": ("boolean", True),
     "trivial_renovate": ("boolean", True),

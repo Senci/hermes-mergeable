@@ -60,6 +60,25 @@ class TestMrsRoute(ApiCase):
         self.assertEqual(items["acme/bravo-infra!1"]["files_changed"], 3)
         self.assertEqual(items["acme/bravo-infra!1"]["pipeline"]["status"], "success")
 
+    def test_a_named_renovate_account_is_classified_renovate(self):
+        self.standard()
+        # A self-hosted Renovate that runs as an ordinary user, not an access token bot.
+        self.world.add_mr(
+            1, 6, author="renovate-bot", branch="renovate/redis-3.x", files=1,
+            title="chore(deps): update docker.io/library/redis docker tag to v7.2.6",
+            description=support.RENOVATE_BODY.format(pkg="docker.io/library/redis", kind="patch", frm="v7.2.5", to="v7.2.6"))
+        self.settings = {"renovate_usernames": ["renovate-bot"]}
+        item = self.item("acme/bravo-infra!6")
+        self.assertEqual(item["owner"], "renovate")
+        self.assertEqual(item["title"], "redis v7.2.5 to v7.2.6")
+        self.assertEqual(item["renovate"], {"package": "docker.io/library/redis", "from": "v7.2.5", "to": "v7.2.6",
+                                            "update_type": "patch"})
+
+    def test_a_named_account_takes_the_old_bot_rule_out(self):
+        self.standard()
+        self.settings = {"renovate_usernames": ["renovate-bot"]}
+        self.assertEqual(self.item("acme/bravo-infra!3")["owner"], "other")
+
     def test_read_routes_never_write(self):
         self.standard()
         self.mrs(refresh=True)

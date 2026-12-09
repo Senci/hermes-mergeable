@@ -323,7 +323,8 @@ class Collector:
         ok = all(key in mr for key in LIST_KEYS) and bool(fact)
         author = (mr.get("author") or {}).get("username") or "?"
         branch = mr.get("source_branch") or ""
-        owner = mg_rules.owner_of(author, branch, user, self.settings["renovate_branch_prefix"])
+        owner = mg_rules.owner_of(author, branch, user, self.settings["renovate_branch_prefix"],
+                                  self.settings.get("renovate_usernames") or [])
         now = datetime.datetime.now(datetime.timezone.utc)
         full_title = mr.get("title") or ""
         title = mg_rules.strip_draft(full_title)

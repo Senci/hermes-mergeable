@@ -112,7 +112,8 @@ class Actor:
 
     def owner(self, mr: dict) -> str:
         author = (mr.get("author") or {}).get("username") or "?"
-        return mg_rules.owner_of(author, mr.get("source_branch") or "", self.user, self.settings["renovate_branch_prefix"])
+        return mg_rules.owner_of(author, mr.get("source_branch") or "", self.user, self.settings["renovate_branch_prefix"],
+                                 self.settings.get("renovate_usernames") or [])
 
     def log_write(self, action: str, ref: str, before: str | None, after: str | None, result: str) -> None:
         line = {

@@ -26,6 +26,10 @@ config_schema:
     type: string
     default: renovate/
     description: Source branch prefix of Renovate merge requests.
+  renovate_usernames:
+    type: array
+    default: []
+    description: Exact usernames of the Renovate account. Empty means any project or group bot (the old rule).
   session_profiles:
     type: array
     default: []

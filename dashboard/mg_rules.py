@@ -15,7 +15,14 @@ IMPORTANCE_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3, "none": 4}
 # detailed_merge_status values that only mean "not decided yet": a merge job waits through them.
 TRANSIENT = {"checking", "unchecked", "ci_still_running", "preparing", "approvals_syncing"}
 DRAFT_PREFIX = re.compile(r"^\s*(?:\[draft\]|\(draft\)|draft:)\s*", re.IGNORECASE)
-TITLE_RE = re.compile(r"update (?P<pkg>\S+?)(?::(?P<tag>\S+))? (?:docker )?(?:tag|digest|image)?\s*to (?P<to>\S+)", re.IGNORECASE)
+TITLE_RE = re.compile(
+    r"update (?:(?:dependency|rust crate|module|package|helm release|github action)\s+)?"
+    r"(?P<pkg>\S+?)(?::(?P<tag>\S+))? (?:docker )?(?:tag|digest|image)?\s*to (?P<to>\S+)",
+    re.IGNORECASE,
+)
+# The operator of an exact pin (cargo "=3.5.2", python "==1.2.3"). Ranges such as ^ or ~> stay as written.
+PIN_OP = re.compile(r"^=+")
+LINK_RE = re.compile(r"\[([^\]]+)\]\([^)]*\)")
 
 
 def owner_of(author: str, source_branch: str, user: str | None, prefix: str) -> str:
@@ -82,19 +89,60 @@ def _infer_type(frm: str | None, to: str | None) -> str | None:
     return "patch"
 
 
+def _cells(line: str) -> list[str]:
+    return [c.strip() for c in line.strip().strip("|").split("|")]
+
+
+def renovate_rows(description: str | None) -> list[dict[str, str]]:
+    """Rows of Renovate's update table, keyed by lowercased header.
+
+    The columns depend on the manager and the Renovate config (Package, Type, Update, Change, Age,
+    Confidence, ...), so a row is read by its header names, never by position. A table counts when its
+    header has Package and Change.
+    """
+    rows: list[dict[str, str]] = []
+    header: list[str] | None = None
+    for line in (description or "").splitlines():
+        if not line.strip().startswith("|"):
+            header = None
+            continue
+        cells = _cells(line)
+        if header is None:
+            names = [LINK_RE.sub(r"\1", c).lower() for c in cells]
+            if "package" in names and "change" in names:
+                header = names
+            continue
+        if all(re.fullmatch(r":?-+:?", c) for c in cells if c):
+            continue
+        if len(cells) == len(header):
+            rows.append(dict(zip(header, cells)))
+    return rows
+
+
+def row_package(row: dict[str, str]) -> str:
+    """The package name of a table row: link text only, without a trailing "(source)" link."""
+    return LINK_RE.sub(r"\1", row.get("package", "")).split(" (")[0].strip()
+
+
+def _version(value: str) -> str | None:
+    return _short(PIN_OP.sub("", value.strip()))
+
+
 def parse_renovate(title: str, description: str | None) -> dict:
     """{package, from, to, update_type} from Renovate's description table, else from the title.
 
-    The table row is `| package | update | `from` -> `to` |`; the arrow is whatever glyph Renovate wrote,
-    so the two backticked cells are read instead.
+    From and to are the two backticked values of the Change cell; the arrow is whatever glyph Renovate
+    wrote. The update type is the Update cell, else inferred from the two versions.
     """
-    for line in (description or "").splitlines():
-        cells = [c.strip() for c in line.strip().strip("|").split("|")]
-        if len(cells) == 3 and cells[1] in UPDATE_TYPES:
-            package = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", cells[0]).split(" (")[0].strip()
-            ticks = re.findall(r"`([^`]+)`", cells[2])
-            if len(ticks) == 2:
-                return {"package": package, "from": _short(ticks[0]), "to": _short(ticks[1]), "update_type": cells[1]}
+    for row in renovate_rows(description):
+        package = row_package(row)
+        ticks = re.findall(r"`([^`]+)`", row.get("change", ""))
+        if package and len(ticks) == 2:
+            frm, to = _version(ticks[0]), _version(ticks[1])
+            utype = row.get("update")
+            if utype not in UPDATE_TYPES:
+                utype = _infer_type(frm, to)
+            return {"package": package, "from": frm, "to": to, "update_type": utype}
     match = TITLE_RE.search(title or "")
     if match:
         package = match.group("pkg")

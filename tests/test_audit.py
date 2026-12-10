@@ -428,6 +428,42 @@ class TestFetchers(AuditCase):
         self.assertNotIn("old", " ".join(c["body"] for c in doc["changelog"]))
         self.assertEqual(self.github.api_hits().count("/api/repos/ONLYOFFICE/DocumentServer/releases?per_page=100&page=1"), 1)
 
+    def test_a_repo_without_releases_reads_the_changelog_and_reports_nothing_missing(self):
+        pkg = "docker.io/onlyoffice/documentserver"
+        self.github.releases["ONLYOFFICE/DocumentServer"] = []
+        self.github.changelogs["ONLYOFFICE/DocumentServer/HEAD/CHANGELOG.md"] = "## 9.1.0\n\n* x\n\n## 9.0.4\n\n* y\n"
+        doc = self.doc(renovate_item(package=pkg, frm="9.0.4", to="9.1.0", kind="minor"))
+        self.assertEqual(sorted(c["tag"] for c in doc["changelog"]), ["9.0.4", "9.1.0"])
+        self.assertEqual(doc["missing"], [])
+
+    def test_source_repo_takes_the_link_of_the_audited_package_row_only(self):
+        body = ("| Package | Update | Change |\n|---|---|---|\n"
+                "| [left-pad](https://registry.npmjs.org/left-pad) | patch | `1.0.0` -> `1.0.1` |\n"
+                "| [b](https://github.com/x/y) | patch | `1.0.0` -> `1.0.1` |\n")
+        self.assertEqual(mg_audit.source_repo("left-pad", body), (None, "left-pad"))
+        self.assertEqual(mg_audit.source_repo("b", body), ("x/y", "b"))
+
+    def test_no_releases_and_no_changelog_section_says_so(self):
+        pkg = "docker.io/onlyoffice/documentserver"
+        self.github.releases["ONLYOFFICE/DocumentServer"] = []
+        self.github.changelogs["ONLYOFFICE/DocumentServer/HEAD/CHANGELOG.md"] = "## 1.0.0\n\n* x\n"
+        doc = self.doc(renovate_item(package=pkg, frm="9.0.4", to="9.1.0", kind="minor"))
+        self.assertIn("no GitHub releases, and no CHANGELOG.md section for the range on the default branch", doc["missing"])
+
+    def test_no_releases_and_no_changelog_file_is_not_a_fetch_failure(self):
+        pkg = "docker.io/onlyoffice/documentserver"
+        self.github.releases["ONLYOFFICE/DocumentServer"] = []
+        doc = self.doc(renovate_item(package=pkg, frm="9.0.4", to="9.1.0", kind="minor"))
+        self.assertFalse([m for m in doc["missing"] if m.startswith("fetch failed")], doc["missing"])
+        self.assertIn("no GitHub releases, and no CHANGELOG.md section for the range on the default branch", doc["missing"])
+
+    def test_a_version_neither_released_nor_in_the_changelog_stays_missing(self):
+        pkg = "docker.io/onlyoffice/documentserver"
+        self.github.releases["ONLYOFFICE/DocumentServer"] = []
+        self.github.changelogs["ONLYOFFICE/DocumentServer/HEAD/CHANGELOG.md"] = "## 9.1.0\n\n* x\n"
+        doc = self.doc(renovate_item(package=pkg, frm="9.0.4", to="9.1.0", kind="minor"))
+        self.assertEqual(doc["missing"], ["9.0.4"])
+
     def test_the_changelog_is_required_reading_for_the_reply(self):
         pkg = "docker.io/onlyoffice/documentserver"
         self.github.releases["ONLYOFFICE/DocumentServer"] = [release("v9.1.0", "see CHANGELOG.md")]

@@ -120,10 +120,17 @@ def gh(path: str, missing_ok: bool = False) -> Any:
     return _cached("api:" + path, fetch)
 
 
-def raw(repo: str, ref: str, path: str) -> str:
+def raw(repo: str, ref: str, path: str, missing_ok: bool = False) -> str:
+    """A file from raw.githubusercontent.com. A 404 is "" when `missing_ok`; other errors raise."""
+
     def fetch():
-        with _open(f"{RAW_BASE}/{repo}/{ref}/{path}", "text/plain") as resp:
-            return resp.read().decode("utf-8", "replace")
+        try:
+            with _open(f"{RAW_BASE}/{repo}/{ref}/{path}", "text/plain") as resp:
+                return resp.read().decode("utf-8", "replace")
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404 and missing_ok:
+                return ""
+            raise
 
     return _cached(f"raw:{repo}/{ref}/{path}", fetch)
 
@@ -172,7 +179,7 @@ def releases_in_range(repo: str, frm: str, to: str) -> tuple[list[dict], list[st
 def changelog_sections(repo: str, ref: str, frm: str, to: str) -> list[dict]:
     """Sections of CHANGELOG.md whose heading version lies in [frm, to]; used when release bodies only link to it."""
     lo, hi = vtuple(frm), vtuple(to)
-    text = raw(repo, ref, "CHANGELOG.md")
+    text = raw(repo, ref, "CHANGELOG.md", missing_ok=True)
     heads = [(m.start(), vtuple(m.group(1))) for m in re.finditer(r"^#{1,3}\s*\[?v?(\d+\.\d+(?:\.\d+)*)", text, re.M)]
     out = []
     for i, (pos, ver) in enumerate(heads):
@@ -241,12 +248,12 @@ def source_repo(package: str, description: str) -> tuple[str | None, str]:
     """Upstream repo and the keyword for our_context: the table above, else the first github link of the package cell."""
     if package in UPSTREAM:
         return UPSTREAM[package]
-    for line in (description or "").splitlines():
-        cells = [c.strip() for c in line.strip().strip("|").split("|")]
-        if len(cells) == 3 and cells[1] in mg_rules.UPDATE_TYPES:
-            match = GITHUB_REPO.search(cells[0])
-            if match:
-                return match.group(1), package.rsplit("/", 1)[-1]
+    for row in mg_rules.renovate_rows(description):
+        if mg_rules.row_package(row) != package:
+            continue
+        match = GITHUB_REPO.search(row.get("package", ""))
+        if match:
+            return match.group(1), package.rsplit("/", 1)[-1]
     return None, package.rsplit("/", 1)[-1]
 
 
@@ -288,8 +295,10 @@ def build_doc(item: dict, glab) -> dict:
             doc["commits"] = packaging_commits(repo, item["created_at"], major.group(0) if major else None, library)
         elif repo and frm and to and vtuple(frm) and vtuple(to):
             doc["releases"], gone = releases_in_range(repo, frm, to)
-            missing.extend(gone)
             _changelog_fallback(doc, repo, frm, to)
+            # A version with no GitHub release is still read when CHANGELOG.md has its section.
+            covered = {vtuple(c["tag"]) for c in doc.get("changelog", [])}
+            missing.extend(v for v in gone if vtuple(v) not in covered)
         else:
             missing.append("no upstream repository or version range known for this package")
         doc["advisories"] = advisories(repo, [r["body"] for r in doc["releases"] + doc.get("changelog", [])])
@@ -303,11 +312,14 @@ def _changelog_fallback(doc: dict, repo: str, frm: str, to: str) -> None:
     releases = doc["releases"]
     if releases and not all(len(r["body"]) < 400 and "CHANGELOG" in r["body"] for r in releases):
         return
-    sections = changelog_sections(repo, releases[-1]["tag"] if releases else "master", frm, to)
+    # HEAD is the default branch on raw.githubusercontent.com, whatever it is named.
+    sections = changelog_sections(repo, releases[-1]["tag"] if releases else "HEAD", frm, to)
     if sections:
         doc["changelog"] = sections
-    else:
+    elif releases:
         doc["missing"].append("release bodies only link to CHANGELOG.md and it has no matching section")
+    else:
+        doc["missing"].append("no GitHub releases, and no CHANGELOG.md section for the range on the default branch")
 
 
 def _shrink(doc: dict) -> None:

@@ -71,6 +71,50 @@ class TestRenovateParse(unittest.TestCase):
         self.assertEqual(got["to"], "eee6c6e")
         self.assertIsNone(got["from"])
 
+    def test_table_with_a_type_column(self):
+        # Cargo: an extra Type column, and an exact pin written with "=".
+        body = ("| Package | Type | Update | Change |\n|---|---|---|---|\n"
+                "| [ureq](https://github.com/algesten/ureq) | workspace.dependencies | minor | `=3.5.2` \u2192 `=3.6.0` |\n")
+        got = rules.parse_renovate("fix(deps): update rust crate ureq to v3.6.0", body)
+        self.assertEqual(got, {"package": "ureq", "from": "3.5.2", "to": "3.6.0", "update_type": "minor"})
+
+    def test_table_without_an_update_column_infers_the_type(self):
+        # npm with merge confidence badges: Change, Age and Confidence, no Update column.
+        body = ("| Package | Change | [Age](https://docs.renovatebot.com/merge-confidence/) "
+                "| [Confidence](https://docs.renovatebot.com/merge-confidence/) |\n|---|---|---|---|\n"
+                "| [oxlint](https://oxc.rs/docs/guide/usage/linter) ([source](https://github.com/oxc-project/oxc/tree/HEAD/npm/oxlint)) "
+                "| [`1.93.0` \u2192 `1.96.0`](https://renovatebot.com/diffs/npm/oxlint/1.93.0/1.96.0) "
+                "| ![age](https://developer.mend.io/api/mc/badges/age/npm/oxlint/1.96.0?slim=true) "
+                "| ![confidence](https://developer.mend.io/api/mc/badges/confidence/npm/oxlint/1.93.0/1.96.0?slim=true) |\n")
+        got = rules.parse_renovate("chore(deps): update dependency oxlint to v1.96.0", body)
+        self.assertEqual(got, {"package": "oxlint", "from": "1.93.0", "to": "1.96.0", "update_type": "minor"})
+        self.assertIsNotNone(rules.bump_key(got))
+
+    def test_ranges_stay_as_written_and_only_a_pin_operator_is_dropped(self):
+        def parse(frm, to):
+            body = f"| Package | Update | Change |\n|---|---|---|\n| p | minor | `{frm}` -> `{to}` |\n"
+            got = rules.parse_renovate("t", body)
+            return got["from"], got["to"]
+        self.assertEqual(parse("^18.2.0", "^19.0.0"), ("^18.2.0", "^19.0.0"))
+        self.assertEqual(parse("~> 2.2.0", "~> 2.3.0"), ("~> 2.2.0", "~> 2.3.0"))
+        self.assertEqual(parse("==1.2.3", "==1.2.4"), ("1.2.3", "1.2.4"))
+
+    def test_a_linked_header_still_counts(self):
+        body = "| Package | Update | [Change](https://docs.renovatebot.com/) |\n|---|---|---|\n| a | patch | `1.0.0` -> `1.0.1` |\n"
+        self.assertEqual(rules.parse_renovate("t", body)["to"], "1.0.1")
+
+    def test_a_table_without_package_and_change_is_ignored(self):
+        body = "| Name | Value |\n|---|---|\n| a | `1` `2` |\n"
+        self.assertEqual(rules.renovate_rows(body), [])
+
+    def test_title_fallback_with_a_manager_word(self):
+        for title, pkg in (("fix(deps): update rust crate ureq to v3.6.0", "ureq"),
+                           ("chore(deps): update dependency oxlint to v1.96.0", "oxlint"),
+                           ("chore(deps): update module golang.org/x/net to v0.40.0", "golang.org/x/net")):
+            got = rules.parse_renovate(title, "")
+            self.assertEqual(got["package"], pkg, title)
+        self.assertEqual(rules.parse_renovate("fix(deps): update rust crate ureq to v3.6.0", "")["to"], "v3.6.0")
+
     def test_unparseable_keeps_the_full_title(self):
         got = rules.parse_renovate("Something else entirely", "no table")
         self.assertEqual(got, {"package": None, "from": None, "to": None, "update_type": None})

@@ -1,6 +1,6 @@
 {
   "sources": {
-    "desktop/plugin.js": "92ecbb420d9c03bfa73e5f667956a5e225f6119f152ab31de93afe6b0ec9b153",
+    "desktop/plugin.js": "7dcb5a8a2fb54322363b4c694f8af5cb3fa33f2f179257dff9b142f7778a0e03",
     "docs/fixtures/example.json": "168fbe11f6c706dc10a88bc3ef13ac80ce717bf7a4caedb61417953f7ae3dd7e",
     "scripts/docs-shots.mjs": "d569f26d9dd8bb442bae0c3150796ca02ba74a89d3a748aee2215a704f405708"
   },

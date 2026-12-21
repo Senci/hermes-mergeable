@@ -14,7 +14,7 @@ cat > "$build/package.json" <<'JSON'
   "private": true,
   "devDependencies": {
     "esbuild": "0.28.2",
-    "hermes-plugin-ui-kit": "0.1.0"
+    "hermes-plugin-ui-kit": "0.1.1"
   }
 }
 JSON

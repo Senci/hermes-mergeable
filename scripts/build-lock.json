@@ -7,7 +7,7 @@
       "name": "plugin-build",
       "devDependencies": {
         "esbuild": "0.28.2",
-        "hermes-plugin-ui-kit": "0.1.0"
+        "hermes-plugin-ui-kit": "0.1.1"
       }
     },
     "node_modules/@esbuild/aix-ppc64": {
@@ -495,9 +495,9 @@
       }
     },
     "node_modules/hermes-plugin-ui-kit": {
-      "version": "0.1.0",
-      "resolved": "https://registry.npmjs.org/hermes-plugin-ui-kit/-/hermes-plugin-ui-kit-0.1.0.tgz",
-      "integrity": "sha512-7krB+qZcfFryW0YY5c34Oo/0kI6hXClos8zIwgoFKJVaPbYDznN3ftXRZHAe1oxoVveBwvonGfKSBIiRfsvBBQ==",
+      "version": "0.1.1",
+      "resolved": "https://registry.npmjs.org/hermes-plugin-ui-kit/-/hermes-plugin-ui-kit-0.1.1.tgz",
+      "integrity": "sha512-bKLZ0MxPOzMfSlQrsBh1zydcw5P8Bo6fHyasH0hQS6JARBzbrSaX8o/83C1bzj9IyBWqblOL9Kpcl4I418us0Q==",
       "dev": true,
       "license": "MIT",
       "peerDependencies": {

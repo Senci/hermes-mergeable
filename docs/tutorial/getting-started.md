@@ -1,7 +1,7 @@
 # Getting started
 
 This walks you from nothing to your first merge request list on screen, with a look at each part
-of the pane. It takes about ten minutes and needs Hermes Agent 0.21.5 or newer with Hermes
+of the pane. It takes about ten minutes and needs Hermes Agent 1.0.8 or newer with Hermes
 Desktop, and `glab` logged in to your GitLab host. Nothing here writes to GitLab.
 
 ## 1. Check glab

@@ -23,6 +23,7 @@ export function bind(ctx) {
   $jobs = atom([])
   $jobData = atom({})
   $open = atom(null)
+  finished.clear()
 }
 
 export function unbind() {
@@ -44,17 +45,17 @@ export function setSettings(next) {
 
 export function trackJob(job) {
   if (!$jobs) return // a write answered after the plugin was disposed
-  if (!$jobs.get().some(j => j.id === job.id)) $jobs.set([...$jobs.get(), job])
+  if (!$jobs.get().some(j => j.key === job.key)) $jobs.set([...$jobs.get(), job])
 }
 export function dismissJob(id) {
-  $jobs.set($jobs.get().filter(j => j.id !== id))
+  $jobs.set($jobs.get().filter(j => j.key !== id))
   const { [id]: _gone, ...rest } = $jobData.get()
   $jobData.set(rest)
 }
 // True the first time a job id is reported finished: the toast and list refresh run once per job.
 const finished = new Set()
 export const markFinished = id => (finished.has(id) ? false : (finished.add(id), true))
-export function putJobData(job) {
+export function putJobData(key, job) {
   const cur = $jobData.get()
-  if (cur[job.id] !== job) $jobData.set({ ...cur, [job.id]: job })
+  if (cur[key] !== job) $jobData.set({ ...cur, [key]: job })
 }

@@ -121,18 +121,15 @@ var CSS2 = `
 `;
 
 // desktop/src/data.js
-import { host as host2, queryClient as queryClient2, useValue as useValue2 } from "@hermes/plugin-sdk";
+import { host as host3, queryClient as queryClient2, useValue as useValue3 } from "@hermes/plugin-sdk";
 import { useRef } from "react";
 
 // .build/node_modules/hermes-plugin-ui-kit/src/live.js
 import { atom, host, queryClient, useQuery, useValue } from "@hermes/plugin-sdk";
 var POLL_FLOOR_MS = 15e3;
 var LIVE_SAFETY_MS = 6e4;
-function useBackend() {
-  return { conn: useValue(host.state.connectionId) ?? "", profile: useValue(host.state.profile) ?? "" };
-}
-function useLiveQuery({ live = false, pollMs: pollMs2 = POLL_FLOOR_MS, liveMs = LIVE_SAFETY_MS, ...query }) {
-  return useQuery({ ...query, refetchInterval: live ? liveMs : pollMs2 });
+function useLiveQuery({ live = false, pollMs: pollMs2 = POLL_FLOOR_MS, liveMs = LIVE_SAFETY_MS, ...query2 }) {
+  return useQuery({ ...query2, refetchInterval: live ? liveMs : pollMs2 });
 }
 
 // desktop/src/model.js
@@ -456,7 +453,7 @@ function sessionTip(it) {
   if (!kind) return "No session found for this branch";
   return `${kind === "created" ? "Created in" : "Mentioned in"}: ${s.title || s.id} (${s.profile})`;
 }
-var glabCommand = (it, host6) => `glab mr view ${it.iid} -R ${host6}/${it.project}`;
+var glabCommand = (it, host7) => `glab mr view ${it.iid} -R ${host7}/${it.project}`;
 var holdDefaultUntil = (now = /* @__PURE__ */ new Date(), days2 = 30) => {
   const d = new Date(now.getTime() + days2 * 864e5);
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
@@ -510,8 +507,8 @@ function stepFor(job, ref) {
 }
 function jobLine(job) {
   const steps = job && job.steps || [];
-  const last = steps[steps.length - 1];
-  const where2 = last ? `${last.ref ? `${last.ref}: ` : ""}${last.step}${last.detail ? `, ${last.detail}` : ""}` : "starting";
+  const last2 = steps[steps.length - 1];
+  const where2 = last2 ? `${last2.ref ? `${last2.ref}: ` : ""}${last2.step}${last2.detail ? `, ${last2.detail}` : ""}` : "starting";
   return `${job.kind} ${job.state}: ${where2}`;
 }
 var isBot = (name) => /(^|[_.-])bot($|[_.-])|^renovate/i.test(String(name || ""));
@@ -562,10 +559,10 @@ var endedJobKeys = (jobs) => (jobs || []).filter(watched).map(jobKey);
 function jobEvents(jobs) {
   return (jobs || []).filter(watched).map((job) => {
     const refs = jobRefs(job);
-    const last = (job.steps || []).filter((s) => s.detail).pop();
+    const last2 = (job.steps || []).filter((s) => s.detail).pop();
     const what = job.kind === "batch" ? "Trivial batch" : "Merge";
     const where2 = refs.length > 3 ? `${refs.slice(0, 3).join(", ")} and ${refs.length - 3} more` : refs.join(", ");
-    return { type: "job", ref: refs[0] || "", jobId: job.id, key: jobKey(job), title: `${what} ${job.state}${job.state === "done" ? "" : ", check the MRs"}`, body: clip(`${where2}${last ? `: ${last.detail}` : ""}`), silent: job.state === "done" };
+    return { type: "job", ref: refs[0] || "", jobId: job.id, key: jobKey(job), title: `${what} ${job.state}${job.state === "done" ? "" : ", check the MRs"}`, body: clip(`${where2}${last2 ? `: ${last2.detail}` : ""}`), silent: job.state === "done" };
   });
 }
 function takeFresh(events, notified, now = Date.now()) {
@@ -636,8 +633,64 @@ var fmtClock = (iso) => {
   return Number.isNaN(d.getTime()) ? "" : `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 };
 
+// desktop/src/scope.js
+import { atom as atom2, gatewayActivationEpoch, host as host2, useGatewayActivationEpoch, useValue as useValue2 } from "@hermes/plugin-sdk";
+function route() {
+  const owner = host2.state.focusedSessionOwner.get();
+  return [owner?.connectionId ?? null, owner?.profile ?? null];
+}
+var $route = atom2({ conn: null, profile: null, revision: 0 });
+var context = null;
+var stops = [];
+function bindScope(ctx) {
+  context = ctx;
+  const sync = (force = false) => {
+    const [conn, profile] = route();
+    const prev = $route.get();
+    if (force || prev.conn !== conn || prev.profile !== profile) $route.set({ conn, profile, revision: prev.revision + 1 });
+  };
+  sync(true);
+  stops = [host2.state.focusedSessionOwner.listen(() => sync())];
+}
+function unbindScope() {
+  context = null;
+  for (const stop2 of stops) stop2();
+  stops = [];
+}
+function useBackend() {
+  const { conn, profile, revision } = useValue2($route);
+  const epoch = useGatewayActivationEpoch();
+  return { conn, profile, revision, epoch, ctx: context, ready: Boolean(conn && profile && context) };
+}
+var routeId = (s) => JSON.stringify([s.conn, s.profile]);
+var activationId = (s) => JSON.stringify([s.conn, s.profile, s.revision, s.epoch]);
+function isCurrent(s) {
+  if (!s?.ready || s.ctx !== context || s.revision !== $route.get().revision || s.epoch !== gatewayActivationEpoch()) return false;
+  const [conn, profile] = route();
+  return s.conn === conn && s.profile === profile;
+}
+var RouteChanged = class extends Error {
+  constructor() {
+    super("The active Hermes route changed. Reopen Mergeable and try again.");
+  }
+};
+async function scopedRest(scope, path, options) {
+  if (!isCurrent(scope)) throw new RouteChanged();
+  if ((options?.method ?? "GET") === "GET") {
+    path += `${path.includes("?") ? "&" : "?"}_mergeable_scope=${scope.epoch}.${scope.revision}`;
+  }
+  try {
+    const out = await scope.ctx.rest(path, options);
+    if (!isCurrent(scope)) throw new RouteChanged();
+    return out;
+  } catch (error) {
+    if (!isCurrent(scope)) throw new RouteChanged();
+    throw error;
+  }
+}
+
 // desktop/src/state.js
-import { atom as atom2 } from "@hermes/plugin-sdk";
+import { atom as atom3 } from "@hermes/plugin-sdk";
 var api = null;
 var $settings = null;
 var $view = null;
@@ -646,11 +699,12 @@ var $jobData = null;
 var $open = null;
 function bind(ctx) {
   api = ctx;
-  $settings = atom2(normalizeSettings(ctx.storage.get(STORE.settings, null)));
-  $view = atom2(normalizeView(null, $settings.get()));
-  $jobs = atom2([]);
-  $jobData = atom2({});
-  $open = atom2(null);
+  $settings = atom3(normalizeSettings(ctx.storage.get(STORE.settings, null)));
+  $view = atom3(normalizeView(null, $settings.get()));
+  $jobs = atom3([]);
+  $jobData = atom3({});
+  $open = atom3(null);
+  finished.clear();
 }
 function unbind() {
   api = null;
@@ -667,108 +721,119 @@ function setSettings(next) {
 }
 function trackJob(job) {
   if (!$jobs) return;
-  if (!$jobs.get().some((j) => j.id === job.id)) $jobs.set([...$jobs.get(), job]);
+  if (!$jobs.get().some((j) => j.key === job.key)) $jobs.set([...$jobs.get(), job]);
 }
 function dismissJob(id) {
-  $jobs.set($jobs.get().filter((j) => j.id !== id));
+  $jobs.set($jobs.get().filter((j) => j.key !== id));
   const { [id]: _gone, ...rest } = $jobData.get();
   $jobData.set(rest);
 }
 var finished = /* @__PURE__ */ new Set();
 var markFinished = (id) => finished.has(id) ? false : (finished.add(id), true);
-function putJobData(job) {
+function putJobData(key, job) {
   const cur = $jobData.get();
-  if (cur[job.id] !== job) $jobData.set({ ...cur, [job.id]: job });
+  if (cur[key] !== job) $jobData.set({ ...cur, [key]: job });
 }
 
 // desktop/src/data.js
-var scopeKey = (conn, profile) => [ID, conn, profile];
-var mrsKey = (conn, profile) => [...scopeKey(conn, profile), "mrs"];
-var jobKey2 = (conn, profile, id) => [...scopeKey(conn, profile), "job", id];
-var jobsKey = (conn, profile) => [...scopeKey(conn, profile), "jobs"];
-var here = () => scopeKey(host2.state.connectionId.get() ?? "", host2.state.profile.get() ?? "");
-var offline = () => Promise.reject(new Error("mergeable not loaded"));
-var fetchMrs = () => api ? api.rest("/mrs") : offline();
+var scopeKey = (s) => [ID, s.conn, s.profile, s.epoch, s.revision];
+var mrsKey = (s) => [...scopeKey(s), "mrs"];
+var jobKey2 = (s, id) => [...scopeKey(s), "job", id];
+var jobsKey = (s) => [...scopeKey(s), "jobs"];
+function query(scope, key, path) {
+  return ({ queryKey }) => {
+    if (JSON.stringify(queryKey) !== JSON.stringify(key)) throw new RouteChanged();
+    return scopedRest(scope, path);
+  };
+}
 function useMrs() {
-  const { conn, profile } = useBackend();
-  const settings = useValue2($settings);
+  const scope = useBackend();
+  const settings = useValue3($settings);
+  const key = mrsKey(scope);
   const q = useLiveQuery({
-    queryKey: mrsKey(conn, profile),
-    queryFn: fetchMrs,
-    placeholderData: (prev, prevQuery) => prevQuery && prevQuery.queryKey[1] === conn && prevQuery.queryKey[2] === profile ? prev : void 0,
-    pollMs: pollMs(settings),
-    staleTime: STALE_MS
-  });
-  return { ...q, conn, profile };
-}
-async function refresh() {
-  const key = [...here(), "mrs"];
-  const data = await api.rest("/mrs?refresh=1");
-  queryClient2.setQueryData(key, data);
-  return data;
-}
-function useJobsList(enabled) {
-  const { conn, profile } = useBackend();
-  const settings = useValue2($settings);
-  return useLiveQuery({
-    queryKey: jobsKey(conn, profile),
-    queryFn: () => api ? api.rest("/jobs") : offline(),
+    queryKey: key,
+    queryFn: query(scope, key, "/mrs"),
     pollMs: pollMs(settings),
     staleTime: STALE_MS,
-    enabled
+    enabled: scope.ready
+  });
+  return {
+    ...q,
+    scope,
+    conn: scope.conn,
+    profile: scope.profile,
+    error: scope.ready ? q.error : new Error("No active Hermes route")
+  };
+}
+async function refresh(scope) {
+  const data = await scopedRest(scope, "/mrs?refresh=1");
+  if (!isCurrent(scope)) throw new RouteChanged();
+  queryClient2.setQueryData(mrsKey(scope), data);
+}
+function useJobsList(scope, enabled) {
+  const settings = useValue3($settings);
+  const key = jobsKey(scope);
+  return useLiveQuery({
+    queryKey: key,
+    queryFn: query(scope, key, "/jobs"),
+    pollMs: pollMs(settings),
+    staleTime: STALE_MS,
+    enabled: scope.ready && enabled
   });
 }
-function useJob(id) {
-  const { conn, profile } = useBackend();
+function useJob(scope, id) {
   const final = useRef(false);
+  const key = jobKey2(scope, id);
   const q = useLiveQuery({
-    queryKey: jobKey2(conn, profile, id),
-    queryFn: () => api ? api.rest(`/jobs/${encodeURIComponent(id)}`) : offline(),
+    queryKey: key,
+    queryFn: query(scope, key, `/jobs/${encodeURIComponent(id)}`),
     pollMs: final.current ? false : JOB_POLL_MS,
-    staleTime: 0
+    staleTime: 0,
+    enabled: scope.ready
   });
   final.current = isDone(q.data);
   return q;
 }
 function settleJob(job, meta) {
-  if (!isDone(job) || !markFinished(job.id)) return;
-  const ok = job.state === "done";
-  host2.notify({ kind: ok ? "success" : "error", message: `Mergeable: ${meta ? meta.label : job.kind} ${job.state}` });
-  void queryClient2.invalidateQueries({ queryKey: [...here(), "mrs"] });
+  if (!isCurrent(meta.scope) || !isDone(job) || !markFinished(meta.key)) return;
+  host3.notify({ kind: job.state === "done" ? "success" : "error", message: `Mergeable: ${meta.label} ${job.state}` });
+  void queryClient2.invalidateQueries({ queryKey: mrsKey(meta.scope) });
 }
-function started(out, kind, label, refs) {
+function started(scope, out, kind, label, refs) {
+  if (!isCurrent(scope)) throw new RouteChanged();
   const id = out && (typeof out.job_id === "string" || typeof out.job_id === "number") ? String(out.job_id) : null;
   if (!id) throw new Error("the backend accepted the request without a job_id");
-  const scope = here();
-  trackJob({ id, kind, label, refs, conn: scope[1], profile: scope[2] });
+  const key = JSON.stringify([activationId(scope), id]);
+  trackJob({ id, key, scope, kind, label, refs });
   return id;
 }
-async function postMr(it, kind, extra = {}) {
+async function postMr(scope, it, kind, extra = {}) {
   if (!it || !it.sha) throw new Error(`${it ? it.ref : "MR"} has no head sha, refusing to write`);
   if (!WRITE_PATH[kind]) throw new Error(`unknown action ${kind}`);
-  const out = await api.rest(`/mrs/${it.project_id}/${it.iid}/${WRITE_PATH[kind]}`, {
+  const out = await scopedRest(scope, `/mrs/${it.project_id}/${it.iid}/${WRITE_PATH[kind]}`, {
     method: "POST",
-    body: { expected_sha: it.sha, ...extra }
+    body: { ...extra, expected_sha: it.sha }
   });
-  return started(out, kind, `${kind} ${it.ref}`, [it.ref]);
+  return started(scope, out, kind, `${kind} ${it.ref}`, [it.ref]);
 }
-async function postBatch(plan) {
+async function postBatch(scope, plan) {
   const steps = plan.steps;
   if (!steps.length || steps.some((s) => !s.item.sha)) throw new Error("the batch has a step without a head sha, refusing to write");
   const refs = steps.map((s) => s.item.ref);
-  const out = await api.rest("/batch/trivial", { method: "POST", body: { refs, shas: steps.map((s) => s.item.sha) } });
-  return started(out, "batch", `trivial batch of ${refs.length}`, refs);
+  const out = await scopedRest(scope, "/batch/trivial", { method: "POST", body: { refs, shas: steps.map((s) => s.item.sha) } });
+  return started(scope, out, "batch", `trivial batch of ${refs.length}`, refs);
 }
-async function auditAll() {
-  const out = await api.rest("/audit/all", { method: "POST", body: {} });
-  return started(out, "audit-all", "re-audit all", []);
+async function auditAll(scope) {
+  const out = await scopedRest(scope, "/audit/all", { method: "POST", body: {} });
+  return started(scope, out, "audit-all", "re-audit all", []);
 }
-async function fetchStatus(data) {
+async function fetchStatus(scope, data) {
   try {
-    const out = await api.rest("/status.md");
+    const out = await scopedRest(scope, "/status.md");
     if (typeof out === "string" && out.trim()) return { text: out, local: false };
     if (out && typeof out.markdown === "string" && out.markdown.trim()) return { text: out.markdown, local: false };
-  } catch {
+  } catch (e) {
+    if (e instanceof RouteChanged) throw e;
   }
   return { text: statusMarkdown(data), local: true };
 }
@@ -784,42 +849,61 @@ function openExternal(url) {
   if (api && api.os && typeof api.os.openExternal === "function") void api.os.openExternal(url);
   else window.open(url, "_blank", "noopener");
 }
-function openSession(it) {
-  if (!sessionKind(it.session)) return;
-  void host2.openSession(it.session.id, { intent: "tab", profile: it.session.profile });
+async function openSession(scope, it) {
+  if (!isCurrent(scope) || !sessionKind(it.session)) return;
+  let routes;
+  try {
+    routes = await host3.profileRoutes(scope.conn || void 0);
+  } catch {
+    if (isCurrent(scope)) host3.notify({ kind: "warning", message: "Could not look up the Hermes route for this session." });
+    return;
+  }
+  if (!isCurrent(scope)) return;
+  const matches = routes.filter((r) => r.connectionId === scope.conn && r.targetProfile === it.session.profile);
+  if (matches.length !== 1) {
+    host3.notify({ kind: "warning", message: "No unambiguous Hermes route for this session on the same backend." });
+    return;
+  }
+  void host3.openSession(it.session.id, { intent: "tab", route: matches[0] });
 }
 function reveal(paneId) {
-  if (typeof host2.revealPane === "function") host2.revealPane(paneId);
-  else host2.navigate(PATH);
+  if (typeof host3.revealPane === "function") host3.revealPane(paneId);
+  else host3.navigate(PATH);
 }
 
 // desktop/src/notify.js
-import { host as host3, useValue as useValue3 } from "@hermes/plugin-sdk";
+import { host as host4, useValue as useValue4 } from "@hermes/plugin-sdk";
 import { useEffect } from "react";
-var scopes = /* @__PURE__ */ new Map();
-var resetNotifier = () => scopes.clear();
+var last = null;
+var resetNotifier = () => {
+  last = null;
+};
 var focused = () => typeof document !== "undefined" && typeof document.hasFocus === "function" && document.hasFocus();
-function showRow(ref, items) {
+function showRow(scope, ref, items) {
+  if (!isCurrent(scope)) return;
   reveal(PANE_ID);
   if (!ref) return;
   if (items && !filterItems(items, $view.get(), $settings.get()).some((it) => it.ref === ref)) setView((cur) => ({ ...cur, filter: "all", drafts: true }));
-  $open.set(ref);
+  $open.set({ key: activationId(scope), ref });
 }
-function deliver(m, items) {
-  const show = () => showRow(m.ref, items);
+function deliver(scope, m, items) {
+  if (!isCurrent(scope)) return;
+  const show = () => showRow(scope, m.ref, items);
   const title = `Mergeable: ${m.title}`;
   if (focused()) {
-    host3.notify({ kind: m.kind, title, message: m.body || m.title, action: { label: "Show", onClick: show } });
+    host4.notify({ kind: m.kind, title, message: m.body || m.title, action: { label: "Show", onClick: show } });
   } else if (api.os && typeof api.os.notify === "function") {
     api.os.notify({ title, body: m.body, silent: m.silent, onActivate: show });
   } else {
-    host3.notify({ kind: m.kind, title, message: m.body || m.title });
+    host4.notify({ kind: m.kind, title, message: m.body || m.title });
   }
 }
 function observe(scope, data, jobs) {
-  if (!api) return;
-  const st = scopes.get(scope) || { items: null, data: null, jobs: null };
-  scopes.set(scope, st);
+  if (!isCurrent(scope)) return;
+  const id = activationId(scope);
+  if (last?.id !== id) last = { id, items: null, data: null, jobs: null };
+  const st = last;
+  const eventKey = (key) => JSON.stringify([routeId(scope), key]);
   const events = [];
   let known = api.storage.get(STORE.notified, {});
   let baseline = false;
@@ -831,26 +915,28 @@ function observe(scope, data, jobs) {
   }
   if (jobs && jobs !== st.jobs) {
     if (st.jobs === null) {
-      known = takeFresh(endedJobKeys(jobs).map((key) => ({ key })), known).notified;
+      known = takeFresh(endedJobKeys(jobs).map((key) => ({ key: eventKey(key) })), known).notified;
       baseline = true;
     } else {
       events.push(...jobEvents(jobs));
     }
     st.jobs = jobs;
   }
-  const { fresh, notified } = takeFresh(events, known);
+  const { fresh, notified } = takeFresh(events.map((e) => ({ ...e, key: eventKey(e.key) })), known);
   if (fresh.length || baseline) api.storage.set(STORE.notified, notified);
   const settings = $settings.get();
-  const mine = new Set($jobs.get().map((j) => j.id));
+  const mine = new Set($jobs.get().filter((j) => activationId(j.scope) === id).map((j) => j.id));
   const due = fresh.filter((e) => settings[EVENTS.find((x) => x.id === e.type).setting]).filter((e) => !(e.type === "job" && focused() && mine.has(e.jobId)));
-  for (const m of messagesFor(due)) deliver(m, st.items);
+  for (const m of messagesFor(due)) deliver(scope, m, st.items);
 }
 function useNotifier(q) {
-  const s = useValue3($settings);
-  const jobs = useJobsList(!!(s.notifyJob || s.notifyPipelineGreen));
+  const s = useValue4($settings);
+  const { scope } = q;
+  const id = activationId(scope);
+  const jobs = useJobsList(scope, !!(s.notifyJob || s.notifyPipelineGreen));
   useEffect(() => {
-    if (q.data) observe(`${q.conn}|${q.profile}`, q.data, jobs.data);
-  }, [q.data, jobs.data, q.conn, q.profile]);
+    if (q.data || jobs.data) observe(scope, q.data, jobs.data);
+  }, [q.data, jobs.data, id]);
 }
 
 // desktop/src/page.js
@@ -880,8 +966,8 @@ function createRoute(path, { select, params }) {
   const split = () => window.location.hash.replace(/^#/, "").split("?");
   const on = () => (window.location.hash || "").replace(/^#/, "").split("?")[0] === path;
   const read = () => {
-    const [here2, qs = ""] = split();
-    if (here2 !== path) return null;
+    const [here, qs = ""] = split();
+    if (here !== path) return null;
     const q = new URLSearchParams(qs);
     const view = { [select]: q.get(select) || null };
     for (const k of params) view[k] = q.get(k);
@@ -913,35 +999,39 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-  host as host4,
+  host as host5,
   Input,
   Tip,
-  useValue as useValue4
+  useValue as useValue5
 } from "@hermes/plugin-sdk";
 import * as sdk from "@hermes/plugin-sdk";
 import { createContext, createElement as h2, Fragment, useContext, useEffect as useEffect2, useState } from "react";
 var stop = (e) => e.stopPropagation();
-var say = (kind, message) => host4.notify({ kind, message });
-var fail = (what, e) => say("error", `Mergeable: ${what} failed: ${e && e.message || e}`);
+var say = (kind, message) => host5.notify({ kind, message });
+var fail = (what, e) => {
+  if (!(e instanceof RouteChanged)) say("error", `Mergeable: ${what} failed: ${e && e.message || e}`);
+};
 var Ask = createContext(null);
 var useAsk = () => useContext(Ask);
-function Surface({ meta, children }) {
+function Surface({ meta, scope, children }) {
   const [ask, setAsk] = useState(null);
   const close = () => setAsk(null);
   return h2(
     Ask.Provider,
-    { value: { ask: setAsk, meta } },
+    { value: { ask: (value) => {
+      if (isCurrent(scope)) setAsk(value);
+    }, meta, scope } },
     children,
-    ask && ask.kind === "merge" ? h2(MergeDialog, { key: ask.item.ref, it: ask.item, rules: meta.rules, close }) : null,
-    ask && ask.kind === "trivial" ? h2(TrivialDialog, { key: "trivial", plan: ask.plan, close }) : null,
-    ask && ask.kind === "hold" ? h2(HoldDialog, { key: ask.item.ref, it: ask.item, close }) : null
+    ask && ask.kind === "merge" ? h2(MergeDialog, { key: ask.item.ref, it: ask.item, rules: meta.rules, scope, close }) : null,
+    ask && ask.kind === "trivial" ? h2(TrivialDialog, { key: "trivial", plan: ask.plan, scope, close }) : null,
+    ask && ask.kind === "hold" ? h2(HoldDialog, { key: ask.item.ref, it: ask.item, scope, close }) : null
   );
 }
 var KV = ({ k, children, mono }) => [
   h2("span", { key: `${k}-k`, className: "k" }, k),
   h2("span", { key: `${k}-v`, className: `v${mono ? " mg-mono" : ""}` }, children)
 ];
-function MergeDialog({ it, rules, close }) {
+function MergeDialog({ it, rules, scope, close }) {
   const a = auditOf(it);
   const keeps = rules && rules.delete_source_branch === false;
   return h2(
@@ -955,7 +1045,7 @@ function MergeDialog({ it, rules, close }) {
       doneLabel: "Started",
       description: "Confirming is the go for this one MR. The backend re-reads it first and refuses if the head moved.",
       onConfirm: async () => {
-        await postMr(it, "merge");
+        await postMr(scope, it, "merge");
       }
     },
     h2(
@@ -985,7 +1075,7 @@ function PlanTable({ plan }) {
     )))
   );
 }
-function TrivialDialog({ plan, close }) {
+function TrivialDialog({ plan, scope, close }) {
   return h2(
     ConfirmDialog,
     {
@@ -997,13 +1087,13 @@ function TrivialDialog({ plan, close }) {
       doneLabel: "Started",
       description: `Landed one at a time in this order; the run stops at the first failure. ${plural(plan.rebases, "rebase", "rebases")}, ${plural(plan.pipelines, "MR pipeline", "MR pipelines")}.`,
       onConfirm: async () => {
-        await postBatch(plan);
+        await postBatch(scope, plan);
       }
     },
     h2("div", { "data-dialog": "trivial" }, h2(PlanTable, { plan }))
   );
 }
-function HoldDialog({ it, close }) {
+function HoldDialog({ it, scope, close }) {
   const [until, setUntil] = useState(() => holdDefaultUntil());
   const pkg = it.renovate.package;
   return h2(
@@ -1018,7 +1108,7 @@ function HoldDialog({ it, close }) {
       description: "The backend commits a packageRules entry to renovate.json on a new branch and opens a Draft MR. Nothing merges.",
       onConfirm: async () => {
         if (!isIsoDay(until)) throw new Error("Pick a date as YYYY-MM-DD");
-        await postMr(it, "hold", { package: pkg, until });
+        await postMr(scope, it, "hold", { package: pkg, until });
       }
     },
     h2(
@@ -1030,44 +1120,44 @@ function HoldDialog({ it, close }) {
   );
 }
 function JobWatch({ job }) {
-  const q = useJob(job.id);
+  const q = useJob(job.scope, job.id);
   useEffect2(() => {
-    if (!q.data) return;
-    putJobData(q.data);
+    if (!isCurrent(job.scope) || !q.data || q.data.id !== job.id) return;
+    putJobData(job.key, q.data);
     settleJob(q.data, job);
   }, [q.data]);
   return null;
 }
 function useJobsHere() {
-  const { conn, profile } = useBackend();
-  const jobs = useValue4($jobs);
-  const data = useValue4($jobData);
-  return jobs.filter((j) => j.conn === conn && j.profile === profile).map((j) => ({ meta: j, job: data[j.id] || null }));
+  const scope = useBackend();
+  const jobs = useValue5($jobs);
+  const data = useValue5($jobData);
+  return jobs.filter((j) => activationId(j.scope) === activationId(scope)).map((j) => ({ meta: j, job: data[j.key] || null }));
 }
 function useBusyProjects() {
-  const here2 = useJobsHere();
+  const here = useJobsHere();
   const busy = /* @__PURE__ */ new Set();
-  for (const { meta, job } of here2) {
+  for (const { meta, job } of here) {
     if (job && isDone(job)) continue;
     for (const ref of meta.refs) busy.add(ref.split("!")[0]);
   }
   return busy;
 }
 function JobStrip() {
-  const here2 = useJobsHere();
-  if (!here2.length) return null;
-  return h2(Fragment, null, here2.map(({ meta, job }) => h2(
+  const here = useJobsHere();
+  if (!here.length) return null;
+  return h2(Fragment, null, here.map(({ meta, job }) => h2(
     "div",
-    { key: meta.id, className: `mg-job ${job ? job.state : "running"}`, "data-job": meta.id, "data-state": job ? job.state : "running" },
+    { key: meta.key, className: `mg-job ${job ? job.state : "running"}`, "data-job": meta.id, "data-state": job ? job.state : "running" },
     h2(JobWatch, { job: meta }),
     h2(Codicon, { name: !job || !isDone(job) ? "loading" : job.state === "done" ? "pass" : "error", spinning: !job || !isDone(job) }),
     h2("span", { className: "mg-grow" }, job ? jobLine(job) : `${meta.label}: starting`),
-    h2(Button, { size: "icon-xs", variant: "ghost", "aria-label": "Dismiss", "data-dismiss": meta.id, onClick: () => dismissJob(meta.id) }, h2(Codicon, { name: "close" }))
+    h2(Button, { size: "icon-xs", variant: "ghost", "aria-label": "Dismiss", "data-dismiss": meta.id, onClick: () => dismissJob(meta.key) }, h2(Codicon, { name: "close" }))
   )));
 }
 function RowJob({ it }) {
-  const here2 = useJobsHere();
-  const hit = here2.filter((x) => x.meta.refs.includes(it.ref)).pop();
+  const here = useJobsHere();
+  const hit = here.filter((x) => x.meta.refs.includes(it.ref)).pop();
   if (!hit) return null;
   const step = hit.job ? stepFor(hit.job, it.ref) : null;
   const done = hit.job && isDone(hit.job);
@@ -1082,7 +1172,7 @@ function RowJob({ it }) {
 }
 var Dot = ({ status }) => h2("span", { className: `mg-dot ${status === "success" ? "success" : status === "failed" ? "failed" : status === "running" || status === "pending" ? "running" : ""}`, "data-dot": status || "none", title: `Pipeline: ${status || "none"}` });
 var Age = ({ it, now }) => {
-  const s = useValue4($settings);
+  const s = useValue5($settings);
   const wd = workingAge(it, now);
   const cls = ageClass(wd, s);
   return h2(
@@ -1092,7 +1182,7 @@ var Age = ({ it, now }) => {
   );
 };
 function Chips({ it, iconOnly = true, group, skip = [], fallback = null }) {
-  const s = useValue4($settings);
+  const s = useValue5($settings);
   const shown = iconOnly ? s : { ...s, chipRatings: true, chipState: true, chipOwner: true };
   const list = chipsOf(it, shown).filter((c) => (!group || c.group === group) && !skip.includes(c.key));
   if (!list.length) return fallback;
@@ -1120,9 +1210,9 @@ function Icon({ it, act, icon, label, why, disabled, dim, onClick }) {
   }, h2(Codicon, { name: icon }));
   return h2(Tip, { label: text }, h2("span", { className: "mg-tw", title: text }, btn));
 }
-async function run(it, kind) {
+async function run(scope, it, kind) {
   try {
-    await postMr(it, kind);
+    await postMr(scope, it, kind);
   } catch (e) {
     fail(`${kind} ${it.ref}`, e);
   }
@@ -1136,15 +1226,15 @@ async function copy(text, what) {
   }
 }
 function MoreMenu({ it }) {
-  const { ask, meta } = useAsk();
+  const { ask, meta, scope } = useAsk();
   const pick = {
     open: () => openExternal(it.web_url),
     pipeline: () => openExternal(it.pipeline.url),
-    retry: () => run(it, "retry"),
+    retry: () => run(scope, it, "retry"),
     "copy-branch": () => copy(it.source_branch, it.source_branch),
     "copy-glab": () => copy(glabCommand(it, meta.host), "the glab command"),
-    ready: () => run(it, "ready"),
-    audit: () => run(it, "audit"),
+    ready: () => run(scope, it, "ready"),
+    audit: () => run(scope, it, "audit"),
     hold: () => ask({ kind: "hold", item: it })
   };
   return h2(
@@ -1168,8 +1258,8 @@ function MoreMenu({ it }) {
   );
 }
 function Actions({ it }) {
-  const { ask, meta } = useAsk();
-  const s = useValue4($settings);
+  const { ask, meta, scope } = useAsk();
+  const s = useValue5($settings);
   const busy = useBusyProjects().has(it.project);
   const lock = busy ? `A write job is running on ${it.project}` : null;
   const rb = rebaseAbility(it);
@@ -1178,9 +1268,9 @@ function Actions({ it }) {
   return h2(
     "span",
     { className: "mg-acts" },
-    h2(Icon, { it, act: "rebase", icon: "sync", label: "Rebase", why: lock || rb.why, disabled: !rb.ok || busy, onClick: () => run(it, "rebase") }),
+    h2(Icon, { it, act: "rebase", icon: "sync", label: "Rebase", why: lock || rb.why, disabled: !rb.ok || busy, onClick: () => run(scope, it, "rebase") }),
     h2(Icon, { it, act: "merge", icon: "git-merge", label: "Merge", why: lock || mg.why, disabled: !mg.ok || busy, onClick: () => ask({ kind: "merge", item: it }) }),
-    s.sessionBtn ? h2(Icon, { it, act: "session", icon: "comment-discussion", label: "Open session", why: sessionTip(it), disabled: !kind, dim: kind === "mentioned", onClick: () => openSession(it) }) : null,
+    s.sessionBtn ? h2(Icon, { it, act: "session", icon: "comment-discussion", label: "Open session", why: sessionTip(it), disabled: !kind, dim: kind === "mentioned", onClick: () => openSession(scope, it) }) : null,
     h2(MoreMenu, { it })
   );
 }
@@ -1208,8 +1298,10 @@ function HeaderTools({ q, children }) {
     }
   };
   const copyStatus = wrap("copy status", async () => {
-    const { text, local } = await fetchStatus(q.data);
+    const { text, local } = await fetchStatus(q.scope, q.data);
+    if (!isCurrent(q.scope)) return;
     const ok = await copyText(text);
+    if (!isCurrent(q.scope)) return;
     say(ok ? "success" : "warning", ok ? `Copied the status${local ? " (built from the list in hand)" : ""}` : "Could not copy the status");
   });
   return h2(
@@ -1230,10 +1322,10 @@ function HeaderTools({ q, children }) {
         )
       )
     ),
-    h2(Tool, { icon: "refresh", label: "Refresh (collector plus audits for new or changed bumps)", act: "refresh", disabled: !!busy || q.isFetching, spinning: busy === "refresh" || q.isFetching, onClick: wrap("refresh", refresh) }),
+    h2(Tool, { icon: "refresh", label: "Refresh (collector plus audits for new or changed bumps)", act: "refresh", disabled: !q.scope.ready || !!busy || q.isFetching, spinning: busy === "refresh" || q.isFetching, onClick: wrap("refresh", () => refresh(q.scope)) }),
     h2(Tool, { icon: "copy", label: "Copy status as Markdown", act: "copy-status", disabled: !q.data || busy === "copy status", onClick: copyStatus }),
-    h2(Tool, { icon: "debug-rerun", label: "Re-audit all (ignores the audit cache)", act: "audit-all", disabled: !!busy, onClick: wrap("re-audit all", auditAll) }),
-    h2(Tool, { icon: "settings-gear", label: "Settings (Settings, Plugins, Mergeable)", act: "settings", onClick: () => host4.navigate(settingsHref()) }),
+    h2(Tool, { icon: "debug-rerun", label: "Re-audit all (ignores the audit cache)", act: "audit-all", disabled: !q.scope.ready || !q.data || !!busy, onClick: wrap("re-audit all", () => auditAll(q.scope)) }),
+    h2(Tool, { icon: "settings-gear", label: "Settings (Settings, Plugins, Mergeable)", act: "settings", onClick: () => host5.navigate(settingsHref()) }),
     children
   );
 }
@@ -1261,17 +1353,17 @@ function Detail({ it, now }) {
 }
 
 // desktop/src/page.js
-var route = createRoute("/mergeable", { select: "open", params: [] });
+var route2 = createRoute("/mergeable", { select: "open", params: [] });
 function useOpenRef() {
-  const [open, setOpen] = useState2(() => (route.read() || {}).open || null);
+  const [open, setOpen] = useState2(() => (route2.read() || {}).open || null);
   useEffect3(() => {
-    const on = () => setOpen((route.read() || {}).open || null);
+    const on = () => setOpen((route2.read() || {}).open || null);
     window.addEventListener("hashchange", on);
     return () => window.removeEventListener("hashchange", on);
   }, []);
   return [open, (ref) => {
     setOpen(ref);
-    route.write({ open: ref });
+    route2.write({ open: ref });
   }];
 }
 var nw = { ...cell, whiteSpace: "nowrap" };
@@ -1326,6 +1418,7 @@ function MrTable({ items, open, now, onOpen }) {
   );
 }
 function AuditCard({ it, hit }) {
+  const { scope } = useAsk();
   const a = auditOf(it);
   const r = it.renovate || {};
   const adv = a.advisories || [];
@@ -1361,9 +1454,9 @@ function AuditCard({ it, hit }) {
         Button2,
         { size: "xs", variant: "secondary", "data-act": "reaudit", "data-ref": it.ref, onClick: async () => {
           try {
-            await postMr(it, "audit");
+            await postMr(scope, it, "audit");
           } catch (e) {
-            say("error", `Mergeable: audit ${it.ref} failed: ${e.message}`);
+            if (!(e instanceof RouteChanged) && isCurrent(scope)) say("error", `Mergeable: audit ${it.ref} failed: ${e.message}`);
           }
         } },
         h3(Codicon2, { name: "debug-rerun" }),
@@ -1406,7 +1499,7 @@ function MergeablePage() {
   const meta = { host: data && data.host || "gitlab.com", rules: data && data.rules };
   return h3(
     Surface,
-    { meta },
+    { key: activationId(q.scope), meta, scope: q.scope },
     h3(
       "div",
       { className: "mg wide", "data-mg": "page" },
@@ -1432,10 +1525,10 @@ import {
   Codicon as Codicon3,
   EmptyState as EmptyState3,
   ErrorState as ErrorState2,
-  host as host5,
+  host as host6,
   Loader as Loader2,
   SegmentedControl,
-  useValue as useValue5
+  useValue as useValue6
 } from "@hermes/plugin-sdk";
 import { createElement as h4, Fragment as Fragment3, useEffect as useEffect4, useMemo as useMemo2 } from "react";
 function PaneRow({ it, open, now, onToggle }) {
@@ -1505,10 +1598,12 @@ function Controls({ items, view, settings }) {
 }
 function Body2({ q }) {
   const { data, error, isLoading, conn, profile } = q;
-  const view = useValue5($view);
-  const settings = useValue5($settings);
-  const open = useValue5($open);
-  const setOpen = (next) => $open.set(next($open.get()));
+  const view = useValue6($view);
+  const settings = useValue6($settings);
+  const selected = useValue6($open);
+  const key = activationId(q.scope);
+  const open = selected?.key === key ? selected.ref : null;
+  const setOpen = (next) => $open.set({ key, ref: next(open) });
   const xs = useMemo2(() => data ? paneItems(data.items, view, settings) : [], [data, view, settings]);
   useEffect4(() => {
     const el = open && document.querySelector(`[data-mg="pane"] [data-row="${CSS.escape ? CSS.escape(open) : open}"]`);
@@ -1520,7 +1615,7 @@ function Body2({ q }) {
   }
   if (isLoading || !data) return h4("div", { className: "mg-empty" }, h4(Loader2, null));
   const empty = !data.items.length;
-  let last = null;
+  let last2 = null;
   return h4(
     Fragment3,
     null,
@@ -1542,8 +1637,8 @@ function Body2({ q }) {
           h4("div", { className: "mg-note" }, HIDE_NOTE)
         )
       ) : !xs.length ? h4("div", { className: "mg-empty", "data-empty": "filtered" }, h4(EmptyState3, { title: "No MR matches this filter" })) : xs.map((it) => {
-        const head = view.sort === "project" && it.project !== last ? h4("div", { key: `g-${it.project}`, className: "mg-group", "data-group": it.project }, it.project) : null;
-        last = it.project;
+        const head = view.sort === "project" && it.project !== last2 ? h4("div", { key: `g-${it.project}`, className: "mg-group", "data-group": it.project }, it.project) : null;
+        last2 = it.project;
         return h4(Fragment3, { key: it.ref }, head, h4(PaneRow, { it, open: open === it.ref, now: data.generated_at, onToggle: () => setOpen((cur) => cur === it.ref ? null : it.ref) }));
       })
     )
@@ -1552,14 +1647,14 @@ function Body2({ q }) {
 function MergeablePane() {
   const q = useMrs();
   useNotifier(q);
-  const view = useValue5($view);
-  const settings = useValue5($settings);
+  const view = useValue6($view);
+  const settings = useValue6($settings);
   const data = q.data;
   const shown = data ? paneItems(data.items, view, settings).length : null;
   const meta = { host: data && data.host || "gitlab.com", rules: data && data.rules };
   return h4(
     Surface,
-    { meta },
+    { key: activationId(q.scope), meta, scope: q.scope },
     h4(
       "div",
       { className: "mg pane", "data-mg": "pane" },
@@ -1568,7 +1663,7 @@ function MergeablePane() {
         { className: "mg-head" },
         h4(Codicon3, { name: "git-pull-request", style: { color: "var(--ui-text-tertiary)" } }),
         h4("span", { className: "mg-count mg-grow", "data-count": "1" }, shown === null ? "" : `${shown} open`),
-        h4(HeaderTools, { q }, h4(Tool, { icon: "link-external", label: "Open the full page", act: "open-page", onClick: () => host5.navigate(PATH) }))
+        h4(HeaderTools, { q }, h4(Tool, { icon: "link-external", label: "Open the full page", act: "open-page", onClick: () => host6.navigate(PATH) }))
       ),
       h4(Body2, { q })
     )
@@ -1576,7 +1671,7 @@ function MergeablePane() {
 }
 
 // desktop/src/settings.js
-import { Input as Input2, SegmentedControl as SegmentedControl2, ToggleRow, useValue as useValue6 } from "@hermes/plugin-sdk";
+import { Input as Input2, SegmentedControl as SegmentedControl2, ToggleRow, useValue as useValue7 } from "@hermes/plugin-sdk";
 import { createElement as h5, useEffect as useEffect5, useState as useState3 } from "react";
 function NumberRow({ label, value, onCommit, name }) {
   const [draft, setDraft] = useState3(String(value));
@@ -1608,7 +1703,7 @@ var ChoiceRow = ({ label, options, value, onChange, name }) => h5(
   h5(SegmentedControl2, { options, value, onChange })
 );
 function SettingsPage() {
-  const s = useValue6($settings);
+  const s = useValue7($settings);
   const set = (patch) => setSettings((cur) => ({ ...cur, ...patch }));
   const toggle = (name, label, description) => h5(ToggleRow, { key: name, id: `mg-set-${name}`, label, description, checked: s[name], onChange: (on) => set({ [name]: on }) });
   return h5(
@@ -1647,11 +1742,13 @@ var index_default = {
   description: "Open GitLab merge requests with Renovate audits: a tab stacked with Files, a full page, rebase, merge and a trivial batch behind a confirm dialog.",
   register(ctx) {
     bind(ctx);
+    bindScope(ctx);
     resetNotifier();
     const unmountStyle = mountStyle(ID, CSS2);
     ctx.onDispose(() => {
       unmountStyle();
       resetNotifier();
+      unbindScope();
       unbind();
     });
     const show = () => reveal(PANE_ID);

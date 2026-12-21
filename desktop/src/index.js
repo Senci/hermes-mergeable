@@ -4,7 +4,7 @@
 // nothing here writes chat text, and MR titles are third-party data that never reach the chat input.
 //
 // Source of desktop/plugin.js. Build: `sh scripts/rebuild.sh` (esbuild, one file, SDK and react external). Every
-// named import from '@hermes/plugin-sdk' must exist in the SDK of the oldest supported Hermes (v2026.9.24).
+// named import from '@hermes/plugin-sdk' must exist in the SDK of Hermes v1.0.8.
 
 import { KEYBINDS_AREA, PALETTE_AREA, PANES_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from '@hermes/plugin-sdk'
 import * as sdk from '@hermes/plugin-sdk'
@@ -19,6 +19,7 @@ import { resetNotifier } from './notify.js'
 import { MergeablePage } from './page.js'
 import { MergeablePane } from './pane.js'
 import { SettingsPage } from './settings.js'
+import { bindScope, unbindScope } from './scope.js'
 import { bind, unbind } from './state.js'
 
 export default {
@@ -27,11 +28,13 @@ export default {
   description: 'Open GitLab merge requests with Renovate audits: a tab stacked with Files, a full page, rebase, merge and a trivial batch behind a confirm dialog.',
   register(ctx) {
     bind(ctx)
+    bindScope(ctx)
     resetNotifier()
     const unmountStyle = mountStyle(ID, CSS)
     ctx.onDispose(() => {
       unmountStyle()
       resetNotifier()
+      unbindScope()
       unbind()
     })
     // One action, two surfaces: the keybind and the palette row can never drift apart.

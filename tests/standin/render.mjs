@@ -50,7 +50,7 @@ export function mount(element) {
       }
     }
     if (typeof type !== 'function') throw new Error(`stand-in React cannot render a ${typeof type}`)
-    const key = `${path}:${type.name}`
+    const key = `${path}:${type.name}:${el.key ?? ''}`
     let inst = instances.get(key)
     if (!inst) {
       inst = { hooks: [], effects: [], pending: [], i: 0, root, readContext }

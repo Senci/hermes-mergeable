@@ -99,7 +99,7 @@ export function useQuery({ queryKey, queryFn, refetchInterval, placeholderData, 
   useEffect(() => {
     const me = {
       s, key: queryKey, enabled, bump: () => setTick(t => t + 1),
-      refetch: () => fetchEntry(entry(queryKey), () => fn.current())
+      refetch: () => fetchEntry(entry(queryKey), () => fn.current({ queryKey }))
     }
     observers.add(me)
     let tick = null
@@ -125,7 +125,7 @@ export function useQuery({ queryKey, queryFn, refetchInterval, placeholderData, 
   return {
     data, error: e.error, isFetching: e.fetching, isPlaceholderData,
     isLoading: data === undefined && !e.error,
-    refetch: () => fetchEntry(entry(queryKey), () => fn.current())
+    refetch: () => fetchEntry(entry(queryKey), () => fn.current({ queryKey }))
   }
 }
 // Fire every interval timer of this period (a poll tick); returns how many fired.
@@ -134,10 +134,25 @@ export const activeIntervals = () => [...timers].map(t => ({ ms: t.ms, key: t.s 
 
 export const connectionId = atom('conn-a')
 export const profile = atom('default')
+// An undefined override models the host's normal draft/window owner; null is unresolved.
+const ownerOverride = atom(undefined)
+export const focusedSessionOwner = {
+  get: () => ownerOverride.get() === undefined ? { connectionId: connectionId.get(), profile: profile.get() } : ownerOverride.get(),
+  set: ownerOverride.set,
+  listen: fn => {
+    const stops = [ownerOverride, connectionId, profile].map(a => a.listen(fn))
+    return () => stops.forEach(stop => stop())
+  }
+}
+const activation = atom(0)
+export const gatewayActivationEpoch = () => activation.get()
+export const useGatewayActivationEpoch = () => useValue(activation)
+export const reactivate = () => activation.set(activation.get() + 1)
 export const host = {
-  state: { connectionId, profile },
+  state: { connectionId, profile, focusedSessionOwner },
   navigate: p => { seam.navs.push(p) },
   notify: t => { seam.toasts.push(t) },
+  profileRoutes: async () => ['conn-a', 'conn-b'].flatMap(connectionId => ['default', 'work', 'ops', 'ops-box'].map(profile => ({ connectionId, profile, targetProfile: profile, mode: 'remote' }))),
   openSession: async (id, opts) => { seam.opened.push({ id, opts }) },
   revealPane: id => { seam.revealed.push(id) },
   composer: { submit: () => { seam.submits++ } }

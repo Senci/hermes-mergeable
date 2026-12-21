@@ -13,6 +13,7 @@ import {
   plural, rebaseAbility, refLabel, sessionKind, sessionTip, stepFor, trivialCount, trivialPlan, workingAge
 } from './logic.js'
 import { SETTINGS_HOST_FALLBACK, ID, VERDICT_TONE } from './model.js'
+import { activationId, isCurrent, RouteChanged } from './scope.js'
 import { $jobData, $jobs, $settings, dismissJob, putJobData } from './state.js'
 import {
   auditAll, copyText, fetchStatus, openExternal, openSession, postBatch, postMr, refresh, settleJob, useBackend, useJob
@@ -20,21 +21,21 @@ import {
 
 const stop = e => e.stopPropagation()
 export const say = (kind, message) => host.notify({ kind, message })
-const fail = (what, e) => say('error', `Mergeable: ${what} failed: ${(e && e.message) || e}`)
+const fail = (what, e) => { if (!(e instanceof RouteChanged)) say('error', `Mergeable: ${what} failed: ${(e && e.message) || e}`) }
 
 // --- the dialog host: one ConfirmDialog per surface, opened through ask() ---
 
 const Ask = createContext(null)
 export const useAsk = () => useContext(Ask)
 
-export function Surface({ meta, children }) {
+export function Surface({ meta, scope, children }) {
   const [ask, setAsk] = useState(null)
   const close = () => setAsk(null)
-  return h(Ask.Provider, { value: { ask: setAsk, meta } },
+  return h(Ask.Provider, { value: { ask: value => { if (isCurrent(scope)) setAsk(value) }, meta, scope } },
     children,
-    ask && ask.kind === 'merge' ? h(MergeDialog, { key: ask.item.ref, it: ask.item, rules: meta.rules, close }) : null,
-    ask && ask.kind === 'trivial' ? h(TrivialDialog, { key: 'trivial', plan: ask.plan, close }) : null,
-    ask && ask.kind === 'hold' ? h(HoldDialog, { key: ask.item.ref, it: ask.item, close }) : null)
+    ask && ask.kind === 'merge' ? h(MergeDialog, { key: ask.item.ref, it: ask.item, rules: meta.rules, scope, close }) : null,
+    ask && ask.kind === 'trivial' ? h(TrivialDialog, { key: 'trivial', plan: ask.plan, scope, close }) : null,
+    ask && ask.kind === 'hold' ? h(HoldDialog, { key: ask.item.ref, it: ask.item, scope, close }) : null)
 }
 
 const KV = ({ k, children, mono }) => [
@@ -43,13 +44,13 @@ const KV = ({ k, children, mono }) => [
 ]
 
 // Merge: ref, target, method, pipeline and audit verdict repeated; confirming is the go for this MR.
-function MergeDialog({ it, rules, close }) {
+function MergeDialog({ it, rules, scope, close }) {
   const a = auditOf(it)
   const keeps = rules && rules.delete_source_branch === false
   return h(ConfirmDialog, {
     open: true, onClose: close, title: `Merge ${it.ref}?`, confirmLabel: 'Merge', busyLabel: 'Merging', doneLabel: 'Started',
     description: 'Confirming is the go for this one MR. The backend re-reads it first and refuses if the head moved.',
-    onConfirm: async () => { await postMr(it, 'merge') }
+    onConfirm: async () => { await postMr(scope, it, 'merge') }
   },
   h('div', { className: 'mg-kv', 'data-dialog': 'merge' },
     h(KV, { k: 'Title' }, it.title),
@@ -72,18 +73,18 @@ function PlanTable({ plan }) {
 }
 
 // Trivial (D65): the list shown is the go for exactly these MRs; the backend refuses if the set changed.
-function TrivialDialog({ plan, close }) {
+function TrivialDialog({ plan, scope, close }) {
   return h(ConfirmDialog, {
     open: true, onClose: close, title: `Merge ${plural(plan.steps.length, 'trivial MR', 'trivial MRs')}?`,
     confirmLabel: `Merge ${plan.steps.length}`, busyLabel: 'Starting', doneLabel: 'Started',
     description: `Landed one at a time in this order; the run stops at the first failure. ${plural(plan.rebases, 'rebase', 'rebases')}, ${plural(plan.pipelines, 'MR pipeline', 'MR pipelines')}.`,
-    onConfirm: async () => { await postBatch(plan) }
+    onConfirm: async () => { await postBatch(scope, plan) }
   },
   h('div', { 'data-dialog': 'trivial' }, h(PlanTable, { plan })))
 }
 
 // Renovate hold: the backend drafts a packageRules entry as its own MR; it needs the date it holds until.
-function HoldDialog({ it, close }) {
+function HoldDialog({ it, scope, close }) {
   const [until, setUntil] = useState(() => holdDefaultUntil())
   const pkg = it.renovate.package
   return h(ConfirmDialog, {
@@ -91,7 +92,7 @@ function HoldDialog({ it, close }) {
     description: 'The backend commits a packageRules entry to renovate.json on a new branch and opens a Draft MR. Nothing merges.',
     onConfirm: async () => {
       if (!isIsoDay(until)) throw new Error('Pick a date as YYYY-MM-DD')
-      await postMr(it, 'hold', { package: pkg, until })
+      await postMr(scope, it, 'hold', { package: pkg, until })
     }
   },
   h('div', { className: 'mg-hold', 'data-dialog': 'hold' },
@@ -102,20 +103,20 @@ function HoldDialog({ it, close }) {
 // --- jobs: a strip in each header and a progress line on the row ---
 
 function JobWatch({ job }) {
-  const q = useJob(job.id)
+  const q = useJob(job.scope, job.id)
   useEffect(() => {
-    if (!q.data) return
-    putJobData(q.data)
+    if (!isCurrent(job.scope) || !q.data || q.data.id !== job.id) return
+    putJobData(job.key, q.data)
     settleJob(q.data, job)
   }, [q.data])
   return null
 }
 
 function useJobsHere() {
-  const { conn, profile } = useBackend()
+  const scope = useBackend()
   const jobs = useValue($jobs)
   const data = useValue($jobData)
-  return jobs.filter(j => j.conn === conn && j.profile === profile).map(j => ({ meta: j, job: data[j.id] || null }))
+  return jobs.filter(j => activationId(j.scope) === activationId(scope)).map(j => ({ meta: j, job: data[j.key] || null }))
 }
 
 export function useBusyProjects() {
@@ -132,11 +133,11 @@ export function JobStrip() {
   const here = useJobsHere()
   if (!here.length) return null
   return h(Fragment, null, here.map(({ meta, job }) =>
-    h('div', { key: meta.id, className: `mg-job ${job ? job.state : 'running'}`, 'data-job': meta.id, 'data-state': job ? job.state : 'running' },
+    h('div', { key: meta.key, className: `mg-job ${job ? job.state : 'running'}`, 'data-job': meta.id, 'data-state': job ? job.state : 'running' },
       h(JobWatch, { job: meta }),
       h(Codicon, { name: !job || !isDone(job) ? 'loading' : job.state === 'done' ? 'pass' : 'error', spinning: !job || !isDone(job) }),
       h('span', { className: 'mg-grow' }, job ? jobLine(job) : `${meta.label}: starting`),
-      h(Button, { size: 'icon-xs', variant: 'ghost', 'aria-label': 'Dismiss', 'data-dismiss': meta.id, onClick: () => dismissJob(meta.id) }, h(Codicon, { name: 'close' })))))
+      h(Button, { size: 'icon-xs', variant: 'ghost', 'aria-label': 'Dismiss', 'data-dismiss': meta.id, onClick: () => dismissJob(meta.key) }, h(Codicon, { name: 'close' })))))
 }
 
 export function RowJob({ it }) {
@@ -196,9 +197,9 @@ function Icon({ it, act, icon, label, why, disabled, dim, onClick }) {
   return h(Tip, { label: text }, h('span', { className: 'mg-tw', title: text }, btn))
 }
 
-async function run(it, kind) {
+async function run(scope, it, kind) {
   try {
-    await postMr(it, kind)
+    await postMr(scope, it, kind)
   } catch (e) {
     fail(`${kind} ${it.ref}`, e)
   }
@@ -214,15 +215,15 @@ async function copy(text, what) {
 }
 
 function MoreMenu({ it }) {
-  const { ask, meta } = useAsk()
+  const { ask, meta, scope } = useAsk()
   const pick = {
     open: () => openExternal(it.web_url),
     pipeline: () => openExternal(it.pipeline.url),
-    retry: () => run(it, 'retry'),
+    retry: () => run(scope, it, 'retry'),
     'copy-branch': () => copy(it.source_branch, it.source_branch),
     'copy-glab': () => copy(glabCommand(it, meta.host), 'the glab command'),
-    ready: () => run(it, 'ready'),
-    audit: () => run(it, 'audit'),
+    ready: () => run(scope, it, 'ready'),
+    audit: () => run(scope, it, 'audit'),
     hold: () => ask({ kind: 'hold', item: it })
   }
   return h(DropdownMenu, null,
@@ -236,7 +237,7 @@ function MoreMenu({ it }) {
 }
 
 export function Actions({ it }) {
-  const { ask, meta } = useAsk()
+  const { ask, meta, scope } = useAsk()
   const s = useValue($settings)
   const busy = useBusyProjects().has(it.project)
   const lock = busy ? `A write job is running on ${it.project}` : null
@@ -244,10 +245,10 @@ export function Actions({ it }) {
   const mg = mergeAbility(it)
   const kind = sessionKind(it.session)
   return h('span', { className: 'mg-acts' },
-    h(Icon, { it, act: 'rebase', icon: 'sync', label: 'Rebase', why: lock || rb.why, disabled: !rb.ok || busy, onClick: () => run(it, 'rebase') }),
+    h(Icon, { it, act: 'rebase', icon: 'sync', label: 'Rebase', why: lock || rb.why, disabled: !rb.ok || busy, onClick: () => run(scope, it, 'rebase') }),
     h(Icon, { it, act: 'merge', icon: 'git-merge', label: 'Merge', why: lock || mg.why, disabled: !mg.ok || busy, onClick: () => ask({ kind: 'merge', item: it }) }),
     s.sessionBtn
-      ? h(Icon, { it, act: 'session', icon: 'comment-discussion', label: 'Open session', why: sessionTip(it), disabled: !kind, dim: kind === 'mentioned', onClick: () => openSession(it) })
+      ? h(Icon, { it, act: 'session', icon: 'comment-discussion', label: 'Open session', why: sessionTip(it), disabled: !kind, dim: kind === 'mentioned', onClick: () => openSession(scope, it) })
       : null,
     h(MoreMenu, { it }))
 }
@@ -277,8 +278,10 @@ export function HeaderTools({ q, children }) {
     }
   }
   const copyStatus = wrap('copy status', async () => {
-    const { text, local } = await fetchStatus(q.data)
+    const { text, local } = await fetchStatus(q.scope, q.data)
+    if (!isCurrent(q.scope)) return
     const ok = await copyText(text)
+    if (!isCurrent(q.scope)) return
     say(ok ? 'success' : 'warning', ok ? `Copied the status${local ? ' (built from the list in hand)' : ''}` : 'Could not copy the status')
   })
   return h(Fragment, null,
@@ -286,9 +289,9 @@ export function HeaderTools({ q, children }) {
       h('span', { className: 'mg-tw' },
         h(Button, { size: 'xs', variant: 'secondary', 'data-act': 'trivial', disabled: !n, onClick: () => ask({ kind: 'trivial', plan: trivialPlan(items) }) },
           h(Codicon, { name: 'git-merge' }), 'Trivial ', h('span', { 'data-trivial-n': '1' }, n)))),
-    h(Tool, { icon: 'refresh', label: 'Refresh (collector plus audits for new or changed bumps)', act: 'refresh', disabled: !!busy || q.isFetching, spinning: busy === 'refresh' || q.isFetching, onClick: wrap('refresh', refresh) }),
+    h(Tool, { icon: 'refresh', label: 'Refresh (collector plus audits for new or changed bumps)', act: 'refresh', disabled: !q.scope.ready || !!busy || q.isFetching, spinning: busy === 'refresh' || q.isFetching, onClick: wrap('refresh', () => refresh(q.scope)) }),
     h(Tool, { icon: 'copy', label: 'Copy status as Markdown', act: 'copy-status', disabled: !q.data || busy === 'copy status', onClick: copyStatus }),
-    h(Tool, { icon: 'debug-rerun', label: 'Re-audit all (ignores the audit cache)', act: 'audit-all', disabled: !!busy, onClick: wrap('re-audit all', auditAll) }),
+    h(Tool, { icon: 'debug-rerun', label: 'Re-audit all (ignores the audit cache)', act: 'audit-all', disabled: !q.scope.ready || !q.data || !!busy, onClick: wrap('re-audit all', () => auditAll(q.scope)) }),
     h(Tool, { icon: 'settings-gear', label: 'Settings (Settings, Plugins, Mergeable)', act: 'settings', onClick: () => host.navigate(settingsHref()) }),
     children)
 }

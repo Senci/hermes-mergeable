@@ -23,10 +23,10 @@ older backend they stay quiet. A bot is a name with `bot` as a word of its own (
 
 - Events come from the difference between two consecutive `GET /mrs` polls and from `GET /jobs`
   (read only while the job or green-pipeline event is on). They fire only while Hermes runs.
-- The first poll of a backend and profile after a start is the baseline and never notifies.
+- The first poll after a route change or gateway reactivation is the baseline and never notifies.
 - Each event has a key (`<ref>:bump:<sha>`, `<ref>:audit:<sha>`, `<ref>:pipeline-failed:<sha>`,
   `<ref>:pipeline-green:<sha>`, `<ref>:comment:<note time>`, `<ref>:review:<sha>`,
-  `job:<id>:<state>`). Announced keys are stored in the plugin's storage (newest 400), so a
+  `job:<id>:<state>`). Announced keys are stored per backend connection and profile (newest 400 total), so a
   restart does not repeat an event. A muted event is still remembered, so switching it on later
   does not replay old news.
 - More than 3 events in one poll become one summary titled `N new events`, one line per kind. It
@@ -34,7 +34,7 @@ older backend they stay quiet. A bot is a name with `bot` as a word of its own (
 - While Hermes is focused the notice is an in-app toast with a **Show** action. In the background
   it is a native notification from `ctx.os.notify` (the host applies its own mute and throttle; a
   desktop without it gets the toast). A click focuses Hermes, brings the Mergeable tab forward
-  and expands the MR row.
+  and expands the MR row, provided the same route activation is still current.
 
 ![A summary of five events, as the plugin builds it](../assets/notification.png)
 

@@ -7,24 +7,27 @@ import { useEffect } from 'react'
 import { reveal, useJobsList } from './data.js'
 import { endedJobKeys, filterItems, jobEvents, messagesFor, mrEvents, rebasedRefs, takeFresh } from './logic.js'
 import { EVENTS, PANE_ID, STORE } from './model.js'
+import { activationId, isCurrent, routeId } from './scope.js'
 import { $jobs, $open, $settings, $view, api, setView } from './state.js'
 
-// scope -> { items: last item list, data: last payload seen, jobs: last /jobs list seen }
-const scopes = new Map()
-export const resetNotifier = () => scopes.clear()
+// Only the current activation can deliver events. Returning to a route takes a new baseline.
+let last = null
+export const resetNotifier = () => { last = null }
 
 const focused = () => typeof document !== 'undefined' && typeof document.hasFocus === 'function' && document.hasFocus()
 
 // Click target: the pane with the row expanded; a filter that hides the row is widened first.
-function showRow(ref, items) {
+function showRow(scope, ref, items) {
+  if (!isCurrent(scope)) return
   reveal(PANE_ID)
   if (!ref) return
   if (items && !filterItems(items, $view.get(), $settings.get()).some(it => it.ref === ref)) setView(cur => ({ ...cur, filter: 'all', drafts: true }))
-  $open.set(ref)
+  $open.set({ key: activationId(scope), ref })
 }
 
-function deliver(m, items) {
-  const show = () => showRow(m.ref, items)
+function deliver(scope, m, items) {
+  if (!isCurrent(scope)) return
+  const show = () => showRow(scope, m.ref, items)
   const title = `Mergeable: ${m.title}`
   if (focused()) {
     host.notify({ kind: m.kind, title, message: m.body || m.title, action: { label: 'Show', onClick: show } })
@@ -36,10 +39,12 @@ function deliver(m, items) {
   }
 }
 
-export function observe(scope, data, jobs) {
-  if (!api) return
-  const st = scopes.get(scope) || { items: null, data: null, jobs: null }
-  scopes.set(scope, st)
+function observe(scope, data, jobs) {
+  if (!isCurrent(scope)) return
+  const id = activationId(scope)
+  if (last?.id !== id) last = { id, items: null, data: null, jobs: null }
+  const st = last
+  const eventKey = key => JSON.stringify([routeId(scope), key])
   const events = []
   let known = api.storage.get(STORE.notified, {})
   let baseline = false
@@ -51,28 +56,30 @@ export function observe(scope, data, jobs) {
   }
   if (jobs && jobs !== st.jobs) {
     if (st.jobs === null) {
-      known = takeFresh(endedJobKeys(jobs).map(key => ({ key })), known).notified
+      known = takeFresh(endedJobKeys(jobs).map(key => ({ key: eventKey(key) })), known).notified
       baseline = true
     } else {
       events.push(...jobEvents(jobs))
     }
     st.jobs = jobs
   }
-  const { fresh, notified } = takeFresh(events, known)
+  const { fresh, notified } = takeFresh(events.map(e => ({ ...e, key: eventKey(e.key) })), known)
   if (fresh.length || baseline) api.storage.set(STORE.notified, notified)
   const settings = $settings.get()
-  const mine = new Set($jobs.get().map(j => j.id))
+  const mine = new Set($jobs.get().filter(j => activationId(j.scope) === id).map(j => j.id))
   // A job started here already toasts when it ends (settleJob); only the unfocused case is news.
   const due = fresh
     .filter(e => settings[EVENTS.find(x => x.id === e.type).setting])
     .filter(e => !(e.type === 'job' && focused() && mine.has(e.jobId)))
-  for (const m of messagesFor(due)) deliver(m, st.items)
+  for (const m of messagesFor(due)) deliver(scope, m, st.items)
 }
 
 export function useNotifier(q) {
   const s = useValue($settings)
-  const jobs = useJobsList(!!(s.notifyJob || s.notifyPipelineGreen))
+  const { scope } = q
+  const id = activationId(scope)
+  const jobs = useJobsList(scope, !!(s.notifyJob || s.notifyPipelineGreen))
   useEffect(() => {
-    if (q.data) observe(`${q.conn}|${q.profile}`, q.data, jobs.data)
-  }, [q.data, jobs.data, q.conn, q.profile])
+    if (q.data || jobs.data) observe(scope, q.data, jobs.data)
+  }, [q.data, jobs.data, id])
 }

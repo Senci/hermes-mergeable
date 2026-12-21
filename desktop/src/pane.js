@@ -7,6 +7,7 @@ import { createElement as h, Fragment, useEffect, useMemo } from 'react'
 import { useMrs } from './data.js'
 import { awaiting, filterCounts, fmtClock, paneItems, refLabel } from './logic.js'
 import { FILTERS, HIDE_NOTE, PATH, SORTS } from './model.js'
+import { activationId } from './scope.js'
 import { useNotifier } from './notify.js'
 import { $open, $settings, $view, setView } from './state.js'
 import { Actions, Age, Chips, Detail, Dot, HeaderTools, JobStrip, RowJob, Surface, Tool, unreachable, where } from './view.js'
@@ -49,8 +50,10 @@ function Body({ q }) {
   const { data, error, isLoading, conn, profile } = q
   const view = useValue($view)
   const settings = useValue($settings)
-  const open = useValue($open)
-  const setOpen = next => $open.set(next($open.get()))
+  const selected = useValue($open)
+  const key = activationId(q.scope)
+  const open = selected?.key === key ? selected.ref : null
+  const setOpen = next => $open.set({ key, ref: next(open) })
   const xs = useMemo(() => (data ? paneItems(data.items, view, settings) : []), [data, view, settings])
 
   // A notification click opens a row from outside: bring it into view.
@@ -98,7 +101,7 @@ export function MergeablePane() {
   const data = q.data
   const shown = data ? paneItems(data.items, view, settings).length : null
   const meta = { host: (data && data.host) || 'gitlab.com', rules: data && data.rules }
-  return h(Surface, { meta },
+  return h(Surface, { key: activationId(q.scope), meta, scope: q.scope },
     h('div', { className: 'mg pane', 'data-mg': 'pane' },
       h('div', { className: 'mg-head' },
         h(Codicon, { name: 'git-pull-request', style: { color: 'var(--ui-text-tertiary)' } }),

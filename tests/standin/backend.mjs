@@ -45,8 +45,9 @@ export function statusFor(data) {
   return lines.join('\n')
 }
 
-// ctx.rest of the stand-in. `log` receives every call: { method, path, body, conn, profile }.
+// ctx.rest of the stand-in. `log` receives each backend request: { method, path, body, conn, profile }.
 export function makeRest(world, host, log) {
+  const pendingGets = new Map()
   const writeKinds = { rebase: 1, merge: 1, 'retry-pipeline': 1, ready: 1, audit: 1, 'renovate-hold': 1 }
   const startJob = (kind, refs, projects) => {
     const busy = [...world.jobs.values()].find(j => j.state === 'running' && j.projects.some(p => projects.includes(p)))
@@ -55,23 +56,40 @@ export function makeRest(world, host, log) {
     world.jobs.set(id, { id, kind, state: 'running', projects, refs, steps: refs.map(ref => ({ ref, step: 'queued', state: 'running', detail: '', at: new Date().toISOString() })) })
     return { job_id: id }
   }
-  return async function rest(path, opts = {}) {
+  return function rest(path, opts = {}) {
     const method = opts.method || 'GET'
-    const conn = host.state.connectionId.get() ?? ''
-    const profile = host.state.profile.get() ?? ''
+    const owner = host.state.focusedSessionOwner.get()
+    const conn = owner?.connectionId || host.state.connectionId.get() || ''
+    const profile = owner?.profile || host.state.profile.get() || ''
+    if (method !== 'GET') return request(path, opts, method, conn, profile)
+    // Hermes coalesces in-flight GETs on the resolved route and full path, including the query.
+    const key = JSON.stringify([conn, profile, path])
+    if (!pendingGets.has(key)) {
+      pendingGets.set(key, request(path, opts, method, conn, profile).finally(() => pendingGets.delete(key)))
+    }
+    return pendingGets.get(key)
+  }
+
+  async function request(path, opts, method, conn, profile) {
     const ds = `${conn}|${profile}`
     const body = opts.body === undefined ? undefined : clone(opts.body)
-    log.push({ method, path, body, conn, profile })
+    const [route, qs = ''] = path.split('?')
+    const params = new URLSearchParams(qs)
+    params.delete('_mergeable_scope')
+    const query = params.toString()
+    const routePath = method === 'GET' ? (query ? `${route}?${query}` : route) : path
+    log.push({ method, path: routePath, body, conn, profile })
     const lat = typeof world.latency === 'object' ? world.latency[ds] ?? 0 : world.latency || 0
     await sleep(lat || 1)
     if (world.fail) throw new Error(world.fail)
     const data = world.data[ds]
     if (!data) throw new Error(`404 Plugin not found on ${ds}`)
-    const [route, qs = ''] = path.split('?')
 
     if (method === 'GET' && route === '/mrs') {
-      if (new URLSearchParams(qs).get('refresh') === '1') data.generated_at = new Date().toISOString()
-      return clone(data)
+      if (params.get('refresh') === '1') data.generated_at = new Date().toISOString()
+      const snapshot = clone(data)
+      await world.beforeMrsResponse?.(ds)
+      return snapshot
     }
     if (method === 'GET' && route === '/status.md') {
       if (world.statusMode === 'raw') throw new Error('Invalid JSON from /api/plugins/mergeable/status.md (status 200): # Open merge requests')

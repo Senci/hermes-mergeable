@@ -55,6 +55,8 @@ function boot({ storage = new Map(), world = makeWorld(), settingsMethod = true,
   sdk.resetSeams()
   sdk.resetQueries()
   sdk.connectionId.set('conn-a')
+  sdk.focusedSessionOwner.set(undefined)
+  sdk.reactivate()
   sdk.setSettingsArea(settingsArea)
   sdk.profile.set('default')
   focus.on = false
@@ -664,7 +666,9 @@ t('open session: host.openSession(id, { intent: tab, profile }); disabled below 
   assert.equal(b.props.disabled, false)
   m.click(b)
   await settle(2)
-  assert.deepEqual(sdk.seam.opened, [{ id: created.session.id, opts: { intent: 'tab', profile: created.session.profile } }])
+  const route = (await sdk.host.profileRoutes()).find(r => r.connectionId === 'conn-a' && r.targetProfile === created.session.profile)
+  assert.ok(route)
+  assert.deepEqual(sdk.seam.opened, [{ id: created.session.id, opts: { intent: 'tab', route } }])
   assert.ok(/mg-dim/.test(act(m, row(m, mentioned.ref), 'session').props.className || ''))
   assert.ok(!/mg-dim/.test(b.props.className || ''))
   const dead = act(m, row(m, none.ref), 'session')
@@ -751,13 +755,108 @@ t('settings cog deep-links with pluginSettingsHref(mergeable); the full-page but
 // query keys, backend and profile switches, offline and empty states
 // =====================================================================
 
+t('focused chat on a different source uses its own MR cache even with the same profile name', async () => {
+  const app = boot()
+  const m = app.pane()
+  await loaded(m)
+  sdk.focusedSessionOwner.set({ connectionId: 'conn-b', profile: 'default' })
+  await settle(2)
+  assert.equal(row(m, 'acme/bravo-infra!394'), null)
+  assert.ok(await until(() => row(m, 'remote/app!100')))
+  app.stop()
+})
+
+for (const activation of ['focus round trip', 'gateway reactivation']) {
+  t(`a ${activation} cannot reuse an old in-flight MR response`, async () => {
+    const app = boot()
+    const oldRef = ITEMS[0].ref
+    const freshRef = 'fresh/app!1'
+    let release
+    const hold = new Promise(resolve => { release = resolve })
+    let held = false
+    app.world.beforeMrsResponse = ds => {
+      if (held || ds !== 'conn-a|default') return
+      held = true
+      return hold
+    }
+    const m = app.pane()
+    try {
+      assert.ok(await until(() => held), 'the first A response is in flight')
+      const data = app.world.data['conn-a|default']
+      data.items = [{ ...data.items[0], ref: freshRef }]
+      if (activation === 'focus round trip') {
+        sdk.focusedSessionOwner.set({ connectionId: 'conn-b', profile: 'default' })
+        assert.ok(await until(() => row(m, 'remote/app!100')))
+        sdk.focusedSessionOwner.set(undefined)
+      } else {
+        sdk.reactivate()
+      }
+      await settle(2)
+      release()
+      assert.ok(await until(() => row(m, oldRef) || row(m, freshRef)), 'the returned activation rendered its MRs')
+      assert.equal(row(m, oldRef), null, 'the returned activation must not render the first A response')
+      assert.ok(row(m, freshRef), 'the returned activation renders a fresh response')
+    } finally {
+      release()
+      app.stop()
+    }
+  })
+}
+
+t('a retained confirmation cannot POST after a same-route activation', async () => {
+  const app = boot()
+  const m = app.pane()
+  await loaded(m)
+  const it = ITEMS.find(i => i.owner === 'self' && i.can.merge)
+  m.click(act(m, row(m, it.ref), 'merge'))
+  assert.ok(await until(() => dlg(m)))
+  const confirm = confirmOk(m)
+  sdk.reactivate()
+  m.click(confirm)
+  await settle(4)
+  assert.equal(posts(app).length, 0)
+  assert.equal(dlg(m), null)
+  app.stop()
+})
+
+t('an unresolved focused owner does not read or write the window backend', async () => {
+  const app = boot()
+  const m = app.pane()
+  await loaded(m)
+  sdk.focusedSessionOwner.set(null)
+  await settle(4)
+  const calls = app.log.length
+  sdk.fireIntervals(60000)
+  await settle(4)
+  assert.equal(app.log.length, calls)
+  assert.equal(rows(m).length, 0)
+  assert.equal(act(m, null, 'refresh').props.disabled, true)
+  app.stop()
+})
+
+t('a late write response never starts polling that job on the new route', async () => {
+  const app = boot()
+  const m = app.pane()
+  await loaded(m)
+  app.world.latency = { 'conn-a|default': 35 }
+  m.click(act(m, row(m, 'acme/bravo-infra!394'), 'rebase'))
+  assert.ok(await until(() => posts(app).length))
+  sdk.connectionId.set('conn-b')
+  assert.ok(await until(() => app.world.jobs.size))
+  await settle(4)
+  assert.equal(m.find(n => n.props?.['data-job']), null)
+  assert.ok(!app.log.some(c => c.conn === 'conn-b' && c.path.startsWith('/jobs/')))
+  app.stop()
+})
+
 t('query keys carry connection and profile; a switch shows no rows of the old backend', async () => {
   const app = boot()
   app.world.latency = { 'conn-b|default': 40 }
   const m = app.pane()
   await loaded(m)
-  const mrsKeys = () => [...new Set(sdk.seam.queryKeys)].filter(k => k.includes('"mrs"'))
-  assert.deepEqual(mrsKeys(), ['["mergeable","conn-a","default","mrs"]'])
+  const mrsKeys = () => [...new Set(sdk.seam.queryKeys)].map(JSON.parse).filter(k => k.at(-1) === 'mrs')
+  const routes = () => mrsKeys().map(k => k.slice(1, 3).join('|')).sort()
+  assert.deepEqual(routes(), ['conn-a|default'])
   sdk.connectionId.set('conn-b')
   await settle(2)
   assert.equal(rows(m).length, 0, 'no conn-a row while conn-b loads')
@@ -768,8 +867,8 @@ t('query keys carry connection and profile; a switch shows no rows of the old ba
   sdk.connectionId.set('conn-a')
   sdk.profile.set('work')
   await until(() => text(m, m.find(n => n.props && n.props['data-sub'] || false) || { children: [], tag: 'x' }).includes('profile work'))
-  assert.deepEqual(mrsKeys().sort(), ['["mergeable","conn-a","default","mrs"]', '["mergeable","conn-a","work","mrs"]', '["mergeable","conn-b","default","mrs"]'])
-  for (const k of sdk.seam.queryKeys) assert.ok(JSON.parse(k).length >= 4, k)
+  assert.deepEqual(routes(), ['conn-a|default', 'conn-a|work', 'conn-b|default'])
+  for (const k of mrsKeys()) assert.deepEqual(k.slice(3, 5).map(x => typeof x), ['number', 'number'])
   app.stop()
 })
 
@@ -805,7 +904,8 @@ t('offline: the error state names the backend and profile; a 404 says that backe
   stale.world.fail = 'gateway gone'
   m2.click(act(m2, null, 'refresh'))
   await settle(3)
-  sdk.queryClient.invalidateQueries({ queryKey: ['mergeable', 'conn-a', 'default', 'mrs'] })
+  const key = sdk.seam.queryKeys.map(JSON.parse).find(k => k.at(-1) === 'mrs')
+  await sdk.queryClient.invalidateQueries({ queryKey: key })
   await until(() => m2.find(n => n.props && n.props['data-banner'] === 'stale'))
   assert.ok(m2.find(n => n.props && n.props['data-banner'] === 'stale'))
   assert.ok(rows(m2).length > 0, 'the last answer stays')
@@ -1327,8 +1427,8 @@ t('notifications: the dedupe keys live in ctx.storage and survive a reload of th
   await poll()
   assert.equal(first.app.notes.length, 1)
   const kept = JSON.parse(storage.get('notified'))
-  const key = `${GAUGE}:pipeline-failed:${pick(first.world, GAUGE).sha}`
-  assert.deepEqual(Object.keys(kept), [key], 'one key per announced event, <ref>:<event>:<sha>')
+  const key = JSON.stringify([JSON.stringify(['conn-a', 'default']), `${GAUGE}:pipeline-failed:${pick(first.world, GAUGE).sha}`])
+  assert.deepEqual(Object.keys(kept), [key], 'one key per route and announced event')
   first.app.stop()
   // A new window: the storage is read back from its serialised form, the poll baseline starts again from "success".
   const copy = new Map(storage)
@@ -1417,7 +1517,8 @@ t('notifications: a new audit of a new head is announced again, the same head on
   await poll()
   await poll()
   assert.deepEqual(app.notes.map(n => n.title), ['Mergeable: bravo-infra!394 rated high', 'Mergeable: bravo-infra!394 rated high'])
-  assert.deepEqual(Object.keys(JSON.parse(app.storage.get('notified'))).sort(), [`acme/bravo-infra!394:bump:${'a'.repeat(40)}`, `acme/bravo-infra!394:bump:${'b'.repeat(40)}`])
+  const keys = Object.keys(JSON.parse(app.storage.get('notified'))).map(k => JSON.parse(k)[1]).sort()
+  assert.deepEqual(keys, [`acme/bravo-infra!394:bump:${'a'.repeat(40)}`, `acme/bravo-infra!394:bump:${'b'.repeat(40)}`])
   app.stop()
 })
 
@@ -1587,6 +1688,19 @@ t('notifications: pane and page mounted together announce an event once', async 
   pick(world, GAUGE).pipeline.status = 'failed'
   await poll()
   assert.equal(app.notes.length, 1)
+  app.stop()
+})
+
+t('notifications: an old action cannot open a different activation', async () => {
+  const { app, m, world } = await startApp()
+  pick(world, GAUGE).pipeline.status = 'failed'
+  await poll()
+  assert.equal(app.notes.length, 1)
+  sdk.reactivate()
+  await loaded(m)
+  app.notes[0].onActivate()
+  await settle(4)
+  assert.deepEqual(sdk.seam.revealed, [])
   app.stop()
 })
 

@@ -9,8 +9,9 @@ import { createRoute } from 'hermes-plugin-ui-kit/route.js'
 import { openExternal, reveal, useMrs, postMr } from './data.js'
 import { auditOf, awaiting, fmtClock, fmtUtc, plural, refLabel, sessionKind, summarize, tableItems } from './logic.js'
 import { CHIP_ICON, EASE_TONE, IMPORTANCE_TONE, PANE_ID, VERDICT_TONE } from './model.js'
+import { activationId, isCurrent, RouteChanged } from './scope.js'
 import { useNotifier } from './notify.js'
-import { Actions, Age, Chips, Dot, HeaderTools, JobStrip, RowJob, Surface, Tool, say, unreachable, where } from './view.js'
+import { Actions, Age, Chips, Dot, HeaderTools, JobStrip, RowJob, Surface, Tool, say, useAsk, unreachable, where } from './view.js'
 
 const route = createRoute('/mergeable', { select: 'open', params: [] })
 
@@ -63,6 +64,7 @@ function MrTable({ items, open, now, onOpen }) {
 }
 
 function AuditCard({ it, hit }) {
+  const { scope } = useAsk()
   const a = auditOf(it)
   const r = it.renovate || {}
   const adv = a.advisories || []
@@ -89,7 +91,7 @@ function AuditCard({ it, hit }) {
     h('div', { className: 'mg-runs' }, `Decided by ${String(a.model || 'none').replace('claude-', '')}${a.escalated ? ' after escalation' : ''}, audited ${fmtUtc(a.audited_at)}.`),
     h('div', { className: 'mg-cardacts' },
       h(Actions, { it }),
-      h(Button, { size: 'xs', variant: 'secondary', 'data-act': 'reaudit', 'data-ref': it.ref, onClick: async () => { try { await postMr(it, 'audit') } catch (e) { say('error', `Mergeable: audit ${it.ref} failed: ${e.message}`) } } },
+      h(Button, { size: 'xs', variant: 'secondary', 'data-act': 'reaudit', 'data-ref': it.ref, onClick: async () => { try { await postMr(scope, it, 'audit') } catch (e) { if (!(e instanceof RouteChanged) && isCurrent(scope)) say('error', `Mergeable: audit ${it.ref} failed: ${e.message}`) } } },
         h(Codicon, { name: 'debug-rerun' }), 'Re-run audit')))
 }
 
@@ -126,7 +128,7 @@ export function MergeablePage() {
   const data = q.data
   const s = data ? summarize(data.items) : null
   const meta = { host: (data && data.host) || 'gitlab.com', rules: data && data.rules }
-  return h(Surface, { meta },
+  return h(Surface, { key: activationId(q.scope), meta, scope: q.scope },
     h('div', { className: 'mg wide', 'data-mg': 'page' },
       h('div', { className: 'mg-head' },
         h('span', { className: 'mg-title mg-grow' }, 'Open merge requests'),

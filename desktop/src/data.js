@@ -1,130 +1,122 @@
-// Backend access. Everything goes through ctx.rest, which follows the window's active gateway on
-// every call, so connection and profile are part of every query key: a switch must neither reuse nor
-// show another backend's data. Every per-MR write carries expected_sha (D59): the backend re-reads
-// the MR and answers 409 when the head moved since the row was drawn.
+// Query and mutation entrypoints carry the scope captured by the rendering surface.
 import { host, queryClient, useValue } from '@hermes/plugin-sdk'
 import { useRef } from 'react'
 
-import { useBackend, useLiveQuery } from 'hermes-plugin-ui-kit/live.js'
+import { useLiveQuery } from 'hermes-plugin-ui-kit/live.js'
 
 import { isDone, pollMs, sessionKind, statusMarkdown } from './logic.js'
 import { ID, JOB_POLL_MS, PATH, STALE_MS, WRITE_PATH } from './model.js'
+import { RouteChanged, activationId, isCurrent, scopedRest, useBackend } from './scope.js'
 import { $settings, api, markFinished, trackJob } from './state.js'
 
 export { useBackend }
 
-export const scopeKey = (conn, profile) => [ID, conn, profile]
-export const mrsKey = (conn, profile) => [...scopeKey(conn, profile), 'mrs']
-export const jobKey = (conn, profile, id) => [...scopeKey(conn, profile), 'job', id]
-export const jobsKey = (conn, profile) => [...scopeKey(conn, profile), 'jobs']
-const here = () => scopeKey(host.state.connectionId.get() ?? '', host.state.profile.get() ?? '')
+const scopeKey = s => [ID, s.conn, s.profile, s.epoch, s.revision]
+const mrsKey = s => [...scopeKey(s), 'mrs']
+const jobKey = (s, id) => [...scopeKey(s), 'job', id]
+const jobsKey = s => [...scopeKey(s), 'jobs']
 
-const offline = () => Promise.reject(new Error('mergeable not loaded'))
-const fetchMrs = () => (api ? api.rest('/mrs') : offline())
+// Also check the query's key: a stale observer may call a newer render's queryFn.
+function query(scope, key, path) {
+  return ({ queryKey }) => {
+    if (JSON.stringify(queryKey) !== JSON.stringify(key)) throw new RouteChanged()
+    return scopedRest(scope, path)
+  }
+}
 
-// The one polling query. A previous payload carries over only from the same connection and profile.
 export function useMrs() {
-  const { conn, profile } = useBackend()
+  const scope = useBackend()
   const settings = useValue($settings)
+  const key = mrsKey(scope)
   const q = useLiveQuery({
-    queryKey: mrsKey(conn, profile),
-    queryFn: fetchMrs,
-    placeholderData: (prev, prevQuery) =>
-      prevQuery && prevQuery.queryKey[1] === conn && prevQuery.queryKey[2] === profile ? prev : undefined,
-    pollMs: pollMs(settings),
-    staleTime: STALE_MS
-  })
-  return { ...q, conn, profile }
-}
-
-// Refresh button: the backend re-collects (and audits changed bumps), the answer replaces the cache entry
-// of the scope the click came from, even if the window switched backends meanwhile.
-export async function refresh() {
-  const key = [...here(), 'mrs']
-  const data = await api.rest('/mrs?refresh=1')
-  queryClient.setQueryData(key, data)
-  return data
-}
-
-// The backend's last 20 jobs (D80 notifications: ended merge and batch jobs, rebases). Polled like the list, and only
-// while an event that needs it is switched on.
-export function useJobsList(enabled) {
-  const { conn, profile } = useBackend()
-  const settings = useValue($settings)
-  return useLiveQuery({
-    queryKey: jobsKey(conn, profile),
-    queryFn: () => (api ? api.rest('/jobs') : offline()),
+    queryKey: key,
+    queryFn: query(scope, key, '/mrs'),
     pollMs: pollMs(settings),
     staleTime: STALE_MS,
-    enabled
+    enabled: scope.ready
+  })
+  return { ...q, scope, conn: scope.conn, profile: scope.profile,
+    error: scope.ready ? q.error : new Error('No active Hermes route') }
+}
+
+export async function refresh(scope) {
+  const data = await scopedRest(scope, '/mrs?refresh=1')
+  if (!isCurrent(scope)) throw new RouteChanged()
+  queryClient.setQueryData(mrsKey(scope), data)
+}
+
+export function useJobsList(scope, enabled) {
+  const settings = useValue($settings)
+  const key = jobsKey(scope)
+  return useLiveQuery({
+    queryKey: key,
+    queryFn: query(scope, key, '/jobs'),
+    pollMs: pollMs(settings),
+    staleTime: STALE_MS,
+    enabled: scope.ready && enabled
   })
 }
 
-// One query per tracked job, polled every 3 s until it reports a final state.
-export function useJob(id) {
-  const { conn, profile } = useBackend()
+export function useJob(scope, id) {
   const final = useRef(false)
+  const key = jobKey(scope, id)
   const q = useLiveQuery({
-    queryKey: jobKey(conn, profile, id),
-    queryFn: () => (api ? api.rest(`/jobs/${encodeURIComponent(id)}`) : offline()),
+    queryKey: key,
+    queryFn: query(scope, key, `/jobs/${encodeURIComponent(id)}`),
     pollMs: final.current ? false : JOB_POLL_MS,
-    staleTime: 0
+    staleTime: 0,
+    enabled: scope.ready
   })
   final.current = isDone(q.data)
   return q
 }
 
-// Runs once per finished job however many surfaces watch it: the toast and one list refresh.
 export function settleJob(job, meta) {
-  if (!isDone(job) || !markFinished(job.id)) return
-  const ok = job.state === 'done'
-  host.notify({ kind: ok ? 'success' : 'error', message: `Mergeable: ${meta ? meta.label : job.kind} ${job.state}` })
-  void queryClient.invalidateQueries({ queryKey: [...here(), 'mrs'] })
+  if (!isCurrent(meta.scope) || !isDone(job) || !markFinished(meta.key)) return
+  host.notify({ kind: job.state === 'done' ? 'success' : 'error', message: `Mergeable: ${meta.label} ${job.state}` })
+  void queryClient.invalidateQueries({ queryKey: mrsKey(meta.scope) })
 }
 
-function started(out, kind, label, refs) {
+function started(scope, out, kind, label, refs) {
+  if (!isCurrent(scope)) throw new RouteChanged()
   const id = out && (typeof out.job_id === 'string' || typeof out.job_id === 'number') ? String(out.job_id) : null
   if (!id) throw new Error('the backend accepted the request without a job_id')
-  const scope = here()
-  trackJob({ id, kind, label, refs, conn: scope[1], profile: scope[2] })
+  const key = JSON.stringify([activationId(scope), id])
+  trackJob({ id, key, scope, kind, label, refs })
   return id
 }
 
-// Per-MR write. Refuses to send without the head sha the row showed.
-export async function postMr(it, kind, extra = {}) {
+export async function postMr(scope, it, kind, extra = {}) {
   if (!it || !it.sha) throw new Error(`${it ? it.ref : 'MR'} has no head sha, refusing to write`)
   if (!WRITE_PATH[kind]) throw new Error(`unknown action ${kind}`)
-  const out = await api.rest(`/mrs/${it.project_id}/${it.iid}/${WRITE_PATH[kind]}`, {
+  const out = await scopedRest(scope, `/mrs/${it.project_id}/${it.iid}/${WRITE_PATH[kind]}`, {
     method: 'POST',
-    body: { expected_sha: it.sha, ...extra }
+    body: { ...extra, expected_sha: it.sha }
   })
-  return started(out, kind, `${kind} ${it.ref}`, [it.ref])
+  return started(scope, out, kind, `${kind} ${it.ref}`, [it.ref])
 }
 
-// Trivial batch (D65): the refs and shas the dialog listed, nothing else.
-export async function postBatch(plan) {
+export async function postBatch(scope, plan) {
   const steps = plan.steps
   if (!steps.length || steps.some(s => !s.item.sha)) throw new Error('the batch has a step without a head sha, refusing to write')
   const refs = steps.map(s => s.item.ref)
-  const out = await api.rest('/batch/trivial', { method: 'POST', body: { refs, shas: steps.map(s => s.item.sha) } })
-  return started(out, 'batch', `trivial batch of ${refs.length}`, refs)
+  const out = await scopedRest(scope, '/batch/trivial', { method: 'POST', body: { refs, shas: steps.map(s => s.item.sha) } })
+  return started(scope, out, 'batch', `trivial batch of ${refs.length}`, refs)
 }
 
-export async function auditAll() {
-  const out = await api.rest('/audit/all', { method: 'POST', body: {} })
-  return started(out, 'audit-all', 're-audit all', [])
+export async function auditAll(scope) {
+  const out = await scopedRest(scope, '/audit/all', { method: 'POST', body: {} })
+  return started(scope, out, 'audit-all', 're-audit all', [])
 }
 
-// ctx.rest answers JSON only (the desktop transport JSON-parses every body), so a raw text/markdown
-// answer from /status.md surfaces as an error. Take a JSON string or { markdown } from the backend;
-// anything else falls back to the same summary built from the list in hand.
-export async function fetchStatus(data) {
+// The transport parses JSON. Fall back only if the list still belongs to this activation.
+export async function fetchStatus(scope, data) {
   try {
-    const out = await api.rest('/status.md')
+    const out = await scopedRest(scope, '/status.md')
     if (typeof out === 'string' && out.trim()) return { text: out, local: false }
     if (out && typeof out.markdown === 'string' && out.markdown.trim()) return { text: out.markdown, local: false }
-  } catch {
-    // fall through to the local summary
+  } catch (e) {
+    if (e instanceof RouteChanged) throw e
   }
   return { text: statusMarkdown(data), local: true }
 }
@@ -144,9 +136,22 @@ export function openExternal(url) {
 }
 
 // The session that made the MR, in a new tab, on the profile that owns it (state.db is per profile).
-export function openSession(it) {
-  if (!sessionKind(it.session)) return
-  void host.openSession(it.session.id, { intent: 'tab', profile: it.session.profile })
+export async function openSession(scope, it) {
+  if (!isCurrent(scope) || !sessionKind(it.session)) return
+  let routes
+  try {
+    routes = await host.profileRoutes(scope.conn || undefined)
+  } catch {
+    if (isCurrent(scope)) host.notify({ kind: 'warning', message: 'Could not look up the Hermes route for this session.' })
+    return
+  }
+  if (!isCurrent(scope)) return
+  const matches = routes.filter(r => r.connectionId === scope.conn && r.targetProfile === it.session.profile)
+  if (matches.length !== 1) {
+    host.notify({ kind: 'warning', message: 'No unambiguous Hermes route for this session on the same backend.' })
+    return
+  }
+  void host.openSession(it.session.id, { intent: 'tab', route: matches[0] })
 }
 
 // Idempotent: reveals the pane (fronts its tab), never toggles. Older desktops have no revealPane,

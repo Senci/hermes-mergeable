@@ -15,6 +15,7 @@ the form as Settings, Plugins, Mergeable, Agent settings.
 | `include_groups` | list | `[]` | only list projects under these groups (full paths); empty means every project you are a member of |
 | `exclude_projects` | list | `[]` | project paths never listed |
 | `renovate_branch_prefix` | string | `renovate/` | source branch prefix of Renovate MRs |
+| `renovate_usernames` | list | `[]` | exact trusted Renovate usernames, still requiring the branch prefix; `[]` keeps the legacy project/group bot rule; an invalid value disables Renovate classification |
 | `session_profiles` | list | `[]` | profiles whose sessions are searched for the session that made a branch; empty means all |
 | `auto_audit` | bool | `true` | audit a Renovate MR when its head commit changes |
 | `trivial_renovate` | bool | `true` | the batch takes Renovate MRs whose audit says merge and trivial |

@@ -57,7 +57,9 @@ def collector(home: Path, profile: str) -> mg_collect.Collector:
     settings = mg_settings.load()
     with _LOCK:
         current = _COLLECTORS.get(str(home))
-        if current is not None and current.settings["gitlab_host"] == settings["gitlab_host"]:
+        # A cached snapshot embeds ownership and audit eligibility. Never reuse it across trust changes.
+        trust_keys = ("gitlab_host", "renovate_branch_prefix", "renovate_usernames")
+        if current is not None and all(current.settings.get(k) == settings.get(k) for k in trust_keys):
             current.settings = settings
             current.profile = profile
             return current

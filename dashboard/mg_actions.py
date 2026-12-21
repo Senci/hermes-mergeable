@@ -111,8 +111,9 @@ class Actor:
             raise Fail(f"cannot read the MR: {exc.message}") from exc
 
     def owner(self, mr: dict) -> str:
-        author = (mr.get("author") or {}).get("username") or "?"
-        return mg_rules.owner_of(author, mr.get("source_branch") or "", self.user, self.settings["renovate_branch_prefix"])
+        author = (mr.get("author") or {}).get("username") or ""
+        return mg_rules.owner_of(author, mr.get("source_branch") or "", self.user, self.settings["renovate_branch_prefix"],
+                                 self.settings.get("renovate_usernames", []))
 
     def log_write(self, action: str, ref: str, before: str | None, after: str | None, result: str) -> None:
         line = {

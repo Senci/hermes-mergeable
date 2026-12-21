@@ -18,13 +18,22 @@ DRAFT_PREFIX = re.compile(r"^\s*(?:\[draft\]|\(draft\)|draft:)\s*", re.IGNORECAS
 TITLE_RE = re.compile(r"update (?P<pkg>\S+?)(?::(?P<tag>\S+))? (?:docker )?(?:tag|digest|image)?\s*to (?P<to>\S+)", re.IGNORECASE)
 
 
-def owner_of(author: str, source_branch: str, user: str | None, prefix: str) -> str:
-    """self = the glab user; renovate = bot author AND branch prefix; any other bot or user = other."""
+def owner_of(author: str, source_branch: str, user: str | None, prefix: str,
+             renovate_usernames: list[str] | None) -> str:
+    """self = the glab user; renovate = the Renovate author AND branch prefix; any other bot or user = other.
+
+    `renovate_usernames` names the Renovate account exactly, which is what a self-hosted Renovate running
+    as an ordinary user needs. When it is empty the bot pattern decides instead: that covers a hosted
+    Renovate, and with it every group and project access token on a branch that matches the prefix.
+    None means an invalid configuration, which never grants Renovate authority.
+    """
     if user and author == user:
         return "self"
-    if BOT_RE.match(author or "") and (source_branch or "").startswith(prefix):
-        return "renovate"
-    return "other"
+    if not author or renovate_usernames is None or not source_branch.startswith(prefix):
+        return "other"
+    if renovate_usernames:
+        return "renovate" if author in renovate_usernames else "other"
+    return "renovate" if BOT_RE.match(author) else "other"
 
 
 def human_note(notes: list | None) -> dict | None:

@@ -34,20 +34,41 @@ def audited(**kw) -> dict:
 class TestOwner(unittest.TestCase):
     def test_owner_rules(self):
         owner = rules.owner_of
-        self.assertEqual(owner("ripley", "feature/x", "ripley", "renovate/"), "self")
-        self.assertEqual(owner("ripley", "renovate/x", "ripley", "renovate/"), "self")
-        self.assertEqual(owner("group_12_bot_a1b2", "renovate/traefik", "ripley", "renovate/"), "renovate")
-        self.assertEqual(owner("project_5_bot_ff00", "renovate/traefik", "ripley", "renovate/"), "renovate")
+        self.assertEqual(owner("ripley", "feature/x", "ripley", "renovate/", []), "self")
+        self.assertEqual(owner("ripley", "renovate/x", "ripley", "renovate/", []), "self")
+        self.assertEqual(owner("group_12_bot_a1b2", "renovate/traefik", "ripley", "renovate/", []), "renovate")
+        self.assertEqual(owner("project_5_bot_ff00", "renovate/traefik", "ripley", "renovate/", []), "renovate")
 
     def test_other_bot_or_user_is_other(self):
         owner = rules.owner_of
-        self.assertEqual(owner("group_12_bot_a1b2", "feature/x", "ripley", "renovate/"), "other")
-        self.assertEqual(owner("someone", "renovate/x", "ripley", "renovate/"), "other")
-        self.assertEqual(owner("renovate-bot", "renovate/x", "ripley", "renovate/"), "other")
-        self.assertEqual(owner("?", "", None, "renovate/"), "other")
+        self.assertEqual(owner("group_12_bot_a1b2", "feature/x", "ripley", "renovate/", []), "other")
+        self.assertEqual(owner("someone", "renovate/x", "ripley", "renovate/", []), "other")
+        self.assertEqual(owner("renovate-bot", "renovate/x", "ripley", "renovate/", []), "other")
+        self.assertEqual(owner("?", "", None, "renovate/", []), "other")
 
     def test_custom_prefix(self):
-        self.assertEqual(rules.owner_of("group_1_bot_x", "deps/a", "me", "deps/"), "renovate")
+        self.assertEqual(rules.owner_of("group_1_bot_x", "deps/a", "me", "deps/", []), "renovate")
+
+    def test_a_named_account_counts_without_the_bot_pattern(self):
+        owner = rules.owner_of
+        self.assertEqual(owner("renovate-bot", "renovate/traefik", "ripley", "renovate/", ["renovate-bot"]), "renovate")
+        self.assertEqual(owner("renovate[bot]", "renovate/traefik", "ripley", "renovate/",
+                               ["renovate-bot", "renovate[bot]"]), "renovate")
+
+    def test_a_named_account_still_needs_the_branch_prefix(self):
+        self.assertEqual(rules.owner_of("renovate-bot", "feature/x", "ripley", "renovate/", ["renovate-bot"]), "other")
+
+    def test_a_list_narrows_the_rule_to_exact_names(self):
+        # An access token bot on a renovate/ branch counted as Renovate before the list existed, so a
+        # Maintainer could mint one and get an MR into the audit and the trivial batch.
+        owner = rules.owner_of
+        names = ["renovate-bot"]
+        self.assertEqual(owner("project_1_bot", "renovate/a", "ripley", "renovate/", names), "other")
+        self.assertEqual(owner("group_3_bot_aa99", "renovate/a", "ripley", "renovate/", names), "other")
+        self.assertEqual(owner("renovate-bot-2", "renovate/a", "ripley", "renovate/", names), "other")
+
+    def test_the_list_never_takes_you_off_self(self):
+        self.assertEqual(rules.owner_of("ripley", "renovate/x", "ripley", "renovate/", ["ripley"]), "self")
 
 
 class TestRenovateParse(unittest.TestCase):

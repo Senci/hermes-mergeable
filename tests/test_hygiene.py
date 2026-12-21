@@ -186,7 +186,8 @@ class TestSettingsParity(unittest.TestCase):
             self.assertTrue(schema[key]["description"], key)
 
     def test_the_spec_settings_list_is_complete(self):
-        spec = {"gitlab_host", "include_groups", "exclude_projects", "renovate_branch_prefix", "session_profiles", "auto_audit",
+        spec = {"gitlab_host", "include_groups", "exclude_projects", "renovate_branch_prefix", "renovate_usernames",
+                "session_profiles", "auto_audit",
                 "trivial_renovate", "trivial_require_sure", "trivial_own", "trivial_title_prefixes", "trivial_max_files",
                 "trivial_allow_rebase", "trivial_never_projects", "delete_source_branch", "merge_wait_minutes", "audit_models"}
         self.assertEqual(set(sys.modules["mg_settings"].SCHEMA), spec)
@@ -197,7 +198,8 @@ class TestSettingsParity(unittest.TestCase):
                          ("gitlab.com", "renovate/", 10, 45))
         self.assertEqual(d["trivial_title_prefixes"], ["chore", "ci", "docs", "build"])
         self.assertEqual(d["audit_models"], ["claude-haiku-5-5", "claude-opus-5-5"])
-        self.assertEqual((d["include_groups"], d["exclude_projects"], d["session_profiles"], d["trivial_never_projects"]), ([], [], [], []))
+        self.assertEqual((d["include_groups"], d["exclude_projects"], d["session_profiles"], d["trivial_never_projects"], d["renovate_usernames"]),
+                         ([], [], [], [], []))
         self.assertTrue(all(d[k] for k in ("auto_audit", "trivial_renovate", "trivial_require_sure", "trivial_own", "trivial_allow_rebase", "delete_source_branch")))
 
     def test_defaults_are_copies(self):

@@ -20,6 +20,7 @@ SCHEMA: dict[str, tuple[str, Any]] = {
     "include_groups": ("array", []),
     "exclude_projects": ("array", []),
     "renovate_branch_prefix": ("string", "renovate/"),
+    "renovate_usernames": ("array", []),
     "session_profiles": ("array", []),
     "auto_audit": ("boolean", True),
     "trivial_renovate": ("boolean", True),
@@ -77,7 +78,13 @@ def _coerce(kind: str, value: Any, default: Any, key: str) -> Any:
         return value if (value > 0 or key not in POSITIVE) else default
     if kind == "array":
         if isinstance(value, list) and all(isinstance(v, str) for v in value):
-            return [v.strip() for v in value if v.strip()]
+            names = [v.strip() for v in value if v.strip()]
+            if key != "renovate_usernames" or names or not value:
+                return names
+        if key == "renovate_usernames":
+            # Only an absent or explicitly empty list opts into the legacy bot rule.
+            log.warning("mergeable: invalid renovate_usernames; Renovate classification disabled")
+            return None
         return list(default)
     return default
 

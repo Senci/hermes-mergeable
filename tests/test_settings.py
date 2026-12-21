@@ -40,6 +40,17 @@ class TestLoad(unittest.TestCase):
     def test_lists_are_stripped_and_blanks_dropped(self):
         self.assertEqual(self.load({"exclude_projects": [" a/b ", "", "  "]})["exclude_projects"], ["a/b"])
 
+    def test_renovate_usernames_are_stripped(self):
+        got = self.load({"renovate_usernames": [" renovate-bot ", "", "renovate[bot]"]})
+        self.assertEqual(got["renovate_usernames"], ["renovate-bot", "renovate[bot]"])
+
+    def test_renovate_usernames_default_to_empty_but_invalid_lists_disable_classification(self):
+        self.assertEqual(settings.defaults()["renovate_usernames"], [])
+        self.assertEqual(self.load({"renovate_usernames": []})["renovate_usernames"], [])
+        for value in ("renovate-bot", None, ["  "], ["renovate-bot", False]):
+            with self.subTest(value=value):
+                self.assertIsNone(self.load({"renovate_usernames": value})["renovate_usernames"])
+
     def test_blank_host_falls_back(self):
         self.assertEqual(self.load({"gitlab_host": "   "})["gitlab_host"], "gitlab.com")
 

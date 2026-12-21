@@ -321,9 +321,10 @@ class Collector:
     def _item(self, ref: str, pid: int, mr: dict, meta: dict, user: str, fresh: bool) -> tuple[dict, bool]:
         fact = self.facts.get(ref) or {}
         ok = all(key in mr for key in LIST_KEYS) and bool(fact)
-        author = (mr.get("author") or {}).get("username") or "?"
+        author = (mr.get("author") or {}).get("username") or ""
         branch = mr.get("source_branch") or ""
-        owner = mg_rules.owner_of(author, branch, user, self.settings["renovate_branch_prefix"])
+        owner = mg_rules.owner_of(author, branch, user, self.settings["renovate_branch_prefix"],
+                                  self.settings.get("renovate_usernames", []))
         now = datetime.datetime.now(datetime.timezone.utc)
         full_title = mr.get("title") or ""
         title = mg_rules.strip_draft(full_title)
@@ -338,7 +339,7 @@ class Collector:
             status, conflicts = fact["merge_status"], fact["has_conflicts"]
         item = {
             "ref": ref, "project": self.projects[pid]["path"], "project_id": pid, "iid": mr.get("iid"),
-            "title": title, "full_title": full_title, "author": author, "owner": owner,
+            "title": title, "full_title": full_title, "author": author or "?", "owner": owner,
             "draft": bool(mr.get("draft", mr.get("work_in_progress", False))),
             "created_at": created, "age_days": age_days(created, now), "updated_at": iso(mr.get("updated_at")),
             "sha": mr.get("sha"), "source_branch": branch, "target_branch": mr.get("target_branch"),

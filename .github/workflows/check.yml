@@ -33,8 +33,10 @@ jobs:
 
   hermes-validate:
     runs-on: ubuntu-latest
-    env:
-      HERMES_REF: v1.0.8 # matches requires_hermes in plugin.yaml
+    strategy:
+      fail-fast: false
+      matrix:
+        hermes: [v1.1.0, v1.1.2] # the oldest supported release, as in plugin.yaml, and a recent one
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -42,7 +44,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: NousResearch/hermes-agent
-          ref: ${{ env.HERMES_REF }}
+          ref: ${{ matrix.hermes }}
           path: hermes-agent
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -50,6 +52,6 @@ jobs:
       - name: Install Hermes
         run: pip install -e ./hermes-agent
       - name: hermes plugins validate
-        run: hermes plugins validate plugin
+        run: hermes plugins validate plugin --require-sdk
       - name: hermes plugins doctor
         run: hermes plugins doctor --ci plugin

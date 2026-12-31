@@ -549,13 +549,13 @@ class TestFetchers(AuditCase):
     def test_our_context_keeps_matching_lines_and_drops_secrets_docs_and_dotfiles(self):
         blobs = [
             {"path": "roles/web/templates/traefik.yaml.j2", "startline": 10,
-             "data": "image: traefik:v3.7.15\nunrelated\nTRAEFIK_TOKEN=abc\nauth: traefik Bearer xyz\nentrypoint: traefik\n"},
+             "data": "image: traefik:v3.7.15\nunrelated\nTRAEFIK_TOKEN=abc\ntraefik_passwd: abc\ntraefik: redis://u:abc@host\nauth: traefik Bearer xyz\nentrypoint: traefik\n"},
             {"path": ".claude/NOTES.md", "startline": 1, "data": "traefik notes"},
             {"path": "docs/readme.md", "startline": 1, "data": "traefik doc"},
         ]
         lines = mg_audit.our_context(StubGlab(blobs=blobs), 1, "traefik")
         self.assertEqual(lines, ["roles/web/templates/traefik.yaml.j2:10:image: traefik:v3.7.15",
-                                 "roles/web/templates/traefik.yaml.j2:14:entrypoint: traefik"])
+                                 "roles/web/templates/traefik.yaml.j2:16:entrypoint: traefik"])
 
     def test_our_context_is_capped(self):
         blobs = [{"path": "roles/a.yml", "startline": 1, "data": "\n".join("traefik " + "z" * 400 for _ in range(400))}]

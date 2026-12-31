@@ -4,7 +4,7 @@
 
 [![Release](https://img.shields.io/github/v/release/Senci/hermes-mergeable?labelColor=1e1033&color=8b5cf6&style=flat-square)](https://github.com/Senci/hermes-mergeable/releases)
 [![CI](https://img.shields.io/github/actions/workflow/status/Senci/hermes-mergeable/check.yml?branch=main&label=CI&labelColor=1e1033&style=flat-square)](https://github.com/Senci/hermes-mergeable/actions/workflows/check.yml)
-[![Hermes 1.0.8 or newer](https://img.shields.io/badge/Hermes-%3E=_1.0.8-8b5cf6?labelColor=1e1033&style=flat-square)](https://github.com/NousResearch/hermes-agent)
+[![Hermes 1.1.0 or newer](https://img.shields.io/badge/Hermes-%3E=_1.1.0-8b5cf6?labelColor=1e1033&style=flat-square)](https://github.com/NousResearch/hermes-agent)
 [![Hermes Marketplace](https://img.shields.io/badge/Marketplace-listed-8b5cf6?labelColor=1e1033&style=flat-square)](https://hermes-agent.nousresearch.com/marketplace/mergeable)
 [![MIT license](https://img.shields.io/badge/license-MIT-8b5cf6?labelColor=1e1033&style=flat-square)](LICENSE)
 [![Stars](https://img.shields.io/github/stars/Senci/hermes-mergeable?labelColor=1e1033&color=8b5cf6&style=flat-square)](#star-history)
@@ -33,7 +33,7 @@
 
 You need:
 
-- Hermes Agent and Hermes Desktop 1.0.8 or newer
+- Hermes Agent and Hermes Desktop 1.1.0 or newer
 - [`glab`](https://gitlab.com/gitlab-org/cli), logged in to your GitLab host
 - for Renovate audits, a Hermes login for the `anthropic` provider
 

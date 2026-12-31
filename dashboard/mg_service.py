@@ -10,7 +10,6 @@ from __future__ import annotations
 import datetime
 import importlib
 import logging
-import os
 import re
 import threading
 from pathlib import Path
@@ -367,12 +366,3 @@ def job_payload(job_id: str) -> dict:
 def status_markdown(home: Path, profile: str) -> str:
     _coll, view = _view(home, profile)
     return mg_status.render(view)
-
-
-def home_dir() -> Path:
-    try:
-        from hermes_constants import get_hermes_home
-
-        return Path(get_hermes_home())
-    except ImportError:
-        return Path(os.environ.get("HERMES_HOME") or Path.home() / ".hermes")

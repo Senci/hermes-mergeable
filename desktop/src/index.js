@@ -4,7 +4,7 @@
 // nothing here writes chat text, and MR titles are third-party data that never reach the chat input.
 //
 // Source of desktop/plugin.js. Build: `sh scripts/rebuild.sh` (esbuild, one file, SDK and react external). Every
-// named import from '@hermes/plugin-sdk' must exist in the SDK of Hermes v1.0.8.
+// named import from '@hermes/plugin-sdk' must exist in the SDK of Hermes v1.1.0.
 
 import { KEYBINDS_AREA, PALETTE_AREA, PANES_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from '@hermes/plugin-sdk'
 import * as sdk from '@hermes/plugin-sdk'

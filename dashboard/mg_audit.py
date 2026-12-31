@@ -8,7 +8,7 @@ audit dict. The job stores it under `<ref>@<sha>` with its bump key through mg_s
 
 The model call is `hermes chat --query-file <0600 file> ... --safe-mode --source tool -t clarify`: the notes
 are third-party text, so the child gets no tools (`-t clarify`, the tool-less form; `-t none` is rejected),
-the text travels in a file never in argv. The desktop's project lanes list `--source tool` sessions (Hermes PR 134756 is open), so each
+the text travels in a file never in argv. The desktop's project lanes list `--source tool` sessions, so each
 call's session is deleted once the reply is read: the audit lives in mg_store, the session holds nothing else.
 Ported from the Renovate audit prototype; its enums, `parse_reply` and caps are kept.
 """
@@ -50,7 +50,7 @@ DEFAULT_MODELS = ["claude-haiku-5-5", "claude-opus-5-5"]
 NOTE_CAP, CHANGELOG_CAP, TOTAL_CAP = 8000, 24000, 90000
 DIFF_CAP, CONTEXT_LINES, CONTEXT_LINE_CAP, CONTEXT_FILES = 3000, 150, 220, 50
 BAD_CHARS = re.compile("[\u2014\u2013\u2026\u201c\u201d\u2018\u2019\u2192\u2190]")
-SECRETISH = re.compile(r"(?i)(password|secret|token|api[_-]?key|vault)")
+SECRETISH = re.compile(r"(?i)(passw|passphrase|\bpwd?\b|secret|token|api[_-]?key|vault|://[^\s/:@]*:[^\s/@]+@)")
 KEY_SHAPE = re.compile(r"(?i)(^|[^a-z0-9])(sk-|glpat-|gh[pousr]_|xox[a-z]-|akia)|-----BEGIN|authorization:|bearer ")
 GITHUB_REPO = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+?)(?:\.git)?(?=[/)\s#]|$)")
 # Renovate links the packaging repo; the changelog lives in the app repo.

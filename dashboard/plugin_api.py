@@ -16,6 +16,7 @@ modules beside this file; the dashboard imports this file by path, so the direct
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -26,8 +27,25 @@ if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 
 import mg_service as svc  # noqa: E402
+import mg_settings  # noqa: E402
+
+try:
+    from hermes_cli.config import load_config_readonly
+except ImportError:
+    pass
+else:
+    mg_settings.load_config = load_config_readonly
 
 router = APIRouter()
+
+
+def _home() -> Path:
+    try:
+        from hermes_constants import get_hermes_home
+
+        return Path(get_hermes_home())
+    except ImportError:
+        return Path(os.environ.get("HERMES_HOME") or Path.home() / ".hermes")
 
 
 def _profile(home: Path) -> str:
@@ -43,55 +61,55 @@ def _guard(call, *args):
 
 @router.get("/mrs")
 def mrs(refresh: int = Query(0)) -> dict:
-    home = svc.home_dir()
+    home = _home()
     return _guard(svc.mrs_payload, home, _profile(home), bool(refresh))
 
 
 @router.post("/mrs/{project_id}/{iid}/rebase", status_code=202)
 def rebase(project_id: int, iid: int, body: dict | None = None) -> dict:
-    home = svc.home_dir()
+    home = _home()
     return _guard(svc.start_rebase, home, _profile(home), project_id, iid, body)
 
 
 @router.post("/mrs/{project_id}/{iid}/merge", status_code=202)
 def merge(project_id: int, iid: int, body: dict | None = None) -> dict:
-    home = svc.home_dir()
+    home = _home()
     return _guard(svc.start_merge, home, _profile(home), project_id, iid, body)
 
 
 @router.post("/mrs/{project_id}/{iid}/retry-pipeline", status_code=202)
 def retry_pipeline(project_id: int, iid: int, body: dict | None = None) -> dict:
-    home = svc.home_dir()
+    home = _home()
     return _guard(svc.start_retry, home, _profile(home), project_id, iid, body)
 
 
 @router.post("/mrs/{project_id}/{iid}/ready", status_code=202)
 def ready(project_id: int, iid: int, body: dict | None = None) -> dict:
-    home = svc.home_dir()
+    home = _home()
     return _guard(svc.start_ready, home, _profile(home), project_id, iid, body)
 
 
 @router.post("/mrs/{project_id}/{iid}/audit", status_code=202)
 def audit(project_id: int, iid: int, body: dict | None = None) -> dict:
-    home = svc.home_dir()
+    home = _home()
     return _guard(svc.start_audit, home, _profile(home), project_id, iid, body)
 
 
 @router.post("/mrs/{project_id}/{iid}/renovate-hold", status_code=202)
 def renovate_hold(project_id: int, iid: int, body: dict | None = None) -> dict:
-    home = svc.home_dir()
+    home = _home()
     return _guard(svc.start_hold, home, _profile(home), project_id, iid, body)
 
 
 @router.post("/audit/all", status_code=202)
 def audit_all(body: dict | None = None) -> dict:
-    home = svc.home_dir()
+    home = _home()
     return _guard(svc.start_audit_all, home, _profile(home), body)
 
 
 @router.post("/batch/trivial", status_code=202)
 def batch_trivial(body: dict | None = None) -> dict:
-    home = svc.home_dir()
+    home = _home()
     return _guard(svc.start_batch, home, _profile(home), body)
 
 
@@ -107,5 +125,5 @@ def job(job_id: str) -> dict:
 
 @router.get("/status.md")
 def status_md() -> Response:
-    home = svc.home_dir()
+    home = _home()
     return Response(content=_guard(svc.status_markdown, home, _profile(home)), media_type="text/markdown")

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import sys
-import types
 import unittest
 from unittest import mock
 
@@ -72,15 +71,11 @@ class TestLoad(unittest.TestCase):
 
 
 class TestReadEntry(unittest.TestCase):
-    def fake_hermes(self, config, name="load_config_readonly"):
-        module = types.ModuleType("hermes_cli.config")
-        setattr(module, name, lambda: config)
-        package = types.ModuleType("hermes_cli")
-        package.config = module
-        return mock.patch.dict(sys.modules, {"hermes_cli": package, "hermes_cli.config": module})
+    def fake_hermes(self, config):
+        return mock.patch.object(settings, "load_config", lambda: config)
 
     def test_hermes_absent_is_empty(self):
-        with mock.patch.dict(sys.modules, {"hermes_cli": None, "hermes_cli.config": None}):
+        with mock.patch.object(settings, "load_config", None):
             self.assertEqual(settings.read_entry(), {})
 
     def test_reads_plugins_entries_mergeable_settings(self):
@@ -92,25 +87,16 @@ class TestReadEntry(unittest.TestCase):
         with self.fake_hermes({"plugins": {"entries": {"mergeable": {"config": {"gitlab_host": "old"}}}}}):
             self.assertEqual(settings.read_entry(), {"gitlab_host": "old"})
 
-    def test_older_hermes_without_the_readonly_loader(self):
-        with self.fake_hermes({"plugins": {"entries": {"mergeable": {"settings": {"gitlab_host": "h"}}}}}, name="load_config"):
-            self.assertEqual(settings.read_entry(), {"gitlab_host": "h"})
-
     def test_malformed_config_is_empty(self):
         for config in (None, {"plugins": None}, {"plugins": {"entries": []}}, {"plugins": {"entries": {"mergeable": {"settings": "x"}}}}):
             with self.fake_hermes(config):
                 self.assertEqual(settings.read_entry(), {})
 
     def test_a_loader_that_raises_is_empty(self):
-        module = types.ModuleType("hermes_cli.config")
-
         def boom():
             raise RuntimeError("config broken")
 
-        module.load_config_readonly = boom
-        package = types.ModuleType("hermes_cli")
-        package.config = module
-        with mock.patch.dict(sys.modules, {"hermes_cli": package, "hermes_cli.config": module}):
+        with mock.patch.object(settings, "load_config", boom):
             self.assertEqual(settings.read_entry(), {})
 
 

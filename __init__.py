@@ -4,6 +4,6 @@ The surface is dashboard/plugin_api.py (backend routes) and desktop/plugin.js (p
 The agent half registers no tools or hooks; every GitLab call goes through the operator's own glab login.
 """
 
+from hermes_sdk import Plugin
 
-def register(ctx) -> None:
-    return None
+plugin = Plugin()

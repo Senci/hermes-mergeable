@@ -116,10 +116,8 @@ class TestPackage(unittest.TestCase):
 
     def test_register_stays_minimal(self):
         text = (PLUGIN / "__init__.py").read_text()
-        tree = ast.parse(text)
-        funcs = [n for n in tree.body if isinstance(n, ast.FunctionDef)]
-        self.assertEqual([f.name for f in funcs], ["register"])
-        self.assertLessEqual(len(funcs[0].body), 1)
+        self.assertIn("plugin = Plugin()", text)
+        self.assertFalse([n for n in ast.parse(text).body if isinstance(n, ast.FunctionDef)])
         self.assertLessEqual(len(text.splitlines()), 12)
 
     def test_manifest(self):
